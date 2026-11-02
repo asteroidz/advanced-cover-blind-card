@@ -6,25 +6,90 @@ Group readings show ranges and uncertainty. Loading or expanding the card never
 synchronizes motors.
 
 **Latest stable release: [0.1.1](https://github.com/pekur/advanced-blind-card/releases/tag/v0.1.1).**
-Version **0.1.1** prepares for HACS catalog submission. It adds repository
-validation with HACS Action, with no ignored checks. Runtime behavior and YAML
-configuration are unchanged from 0.1.0. Default catalog inclusion is still pending.
-
-Version **0.1.0** keeps the
-beta 10 runtime behavior and configuration, and adds repeatable browser smoke
-checks for developers. Known verification limits below still apply.
-Beta 8 adds direct mobile arrows and a narrower desktop name column. Beta 7 added
-tolerance-based progress for position and tilt; initial owner-operated Overkiz
-checks have been completed. Other real-world configurations remain unverified.
-The default layout remains `detailed`.
-Beta 9 gives the detailed layout the same slider style as inline.
-Beta 10 fixes mixed-group visibility when idle values
-are hidden and corrects the inline layout description in the editor.
-See [verification and limits](#verification-and-limits) before using it with devices.
+Available in the default HACS catalog. Choose the default `detailed` layout or
+compact `inline` controls. See [compatibility and limits](#compatibility-and-limits)
+for integration requirements and support limitations.
 
 ![Advanced Blind Card showing a single blind and an expanded group](images/advanced-blind-card.png)
 
 Example from the card with simulated entities and generic names.
+
+## Contents
+
+- [Installation and updates](#installation-and-updates)
+- [Configuration](#configuration)
+- [Command progress](#command-progress)
+- [Visual and display settings](#visual-and-display-settings)
+- [Slider steps](#slider-steps)
+- [Layouts](#layouts)
+- [Language, accessibility and visual editor](#language-accessibility-and-visual-editor)
+- [Compatibility and limits](#compatibility-and-limits)
+- [Development](#development)
+- [License](#license)
+
+## Installation and updates
+
+### HACS installation (recommended)
+
+1. Open **HACS** in Home Assistant and search for **Advanced Blind Card**.
+   If needed, filter by type **Dashboard**.
+2. Open the card's repository and select **Download**. Use the latest stable
+   release from the default catalog.
+3. Verify that the card has one **JavaScript module** dashboard resource,
+   normally `/hacsfiles/advanced-blind-card/advanced-blind-card.js` with a cache query.
+   If HACS has not registered it automatically, add that URL in your dashboard
+   resources. Avoid a second resource for a manual copy of the same card.
+4. Fully reload the dashboard. Add a **Manual** card and paste the
+   [configuration below](#configuration), replacing the example entity IDs.
+   The card does not provide automatic entity selection in the card picker.
+
+If the card is not visible, check the active filters and allow HACS to refresh
+its catalog.
+See the official [HACS browsing and download guide](https://www.hacs.xyz/docs/use/repositories/dashboard/).
+
+Already installed through HACS as a custom repository? Keep the existing
+installation and resource; catalog inclusion does not require reinstalling the card.
+
+### Updates
+
+Use HACS to download an available update, then fully reload the dashboard
+(for example Ctrl+F5 on desktop). Check the installed version in HACS; the
+resource's cache query is not a version label. Use **Redownload** and the
+version selector if you need a specific released version.
+
+Save your card YAML before changing versions and check the release notes for
+migration requirements. Keep only one active resource for this card.
+
+### Manual installation
+
+Download `advanced-blind-card.js` from the
+[latest release](https://github.com/pekur/advanced-blind-card/releases/latest),
+or [build it from source](#development). Copy the JS into `www/` within your
+Home Assistant configuration directory. This is a dashboard resource, not a
+`custom_components` integration.
+
+Register one **JavaScript module** dashboard resource. For version 0.1.1:
+
+```text
+/local/advanced-blind-card.js?v=0.1.1
+```
+
+Fully reload the dashboard, then add a **Manual** card using the
+[configuration below](#configuration). On update, replace the JS file and change
+the existing resource's query suffix to the new version or build hash before
+reloading. Use a new cache suffix whenever you replace the JS file.
+
+### Migrating from a manual installation to HACS
+
+1. Save your card YAML, `/local/` resource URL and manual JS file.
+2. Download the card through HACS as described above.
+3. Remove the old `/local/` resource registration and keep the HACS resource.
+   Verify that only one resource loads the card before reloading the dashboard.
+4. Check loading, group expansion and the editor before issuing movement commands.
+
+If loading fails, disable the HACS resource, restore the saved manual resource
+and reload. Keep only one active resource. When changing versions, use compatible
+YAML as described in the release notes.
 
 ## Configuration
 
@@ -69,16 +134,19 @@ collapsed. A group STOP attempts every independently supported stop channel.
 There is no retry, rollback, automatic synchronization, or automatic tilt restoration
 after STOP. Motor mechanics may change tilt during height travel or stopping.
 
-Position and tilt use Home Assistant percentages from 0 to 100. Slider movement
-previews locally; releasing the pointer or a slider key sends one command. Escape
-or a cancelled pointer gesture discards the preview. Incoming state updates do not
+Position uses Home Assistant percentages: **0% = fully closed, 100% = fully open**.
+Tilt also uses HA values from 0 to 100, but their physical meaning depends on the
+cover integration and motor. The card does not convert these service values into
+measured angles.
+
+Slider movement previews locally; releasing the pointer or a slider key sends one
+command. Escape or a cancelled pointer gesture discards the preview. Incoming state updates do not
 interrupt an active edit. A keyboard edit also commits on focus loss.
 Switching away from the page or losing pointer capture discards an active drag.
 
 Both layouts use a graduated tilt scale. It
 illustrates the configured visual mapping across the track, not a measured
-physical angle; service values are never inverted. Beta 8 used a separate
-stacked-slats illustration in the detailed layout.
+physical angle; service values are never inverted.
 Unknown values are labeled and cannot send slider commands. Actions require the
 entity's matching capability, an available service, and a connected Home Assistant.
 STOP independently invokes supported lift-stop and tilt-stop services and remains
@@ -98,7 +166,7 @@ Collapsed groups also show current individual targets and their live results,
 separately from the last common target. An individual target never becomes an
 implied common target for the group.
 
-In beta 7, a fresh relevant HA reading within two percentage points
+A fresh relevant HA reading within two percentage points
 of the target is labelled **near**. Once the service accepts the command and the
 reading and state remain stable for two seconds without HA reporting movement,
 it is marked **within tolerance**. The actual HA value remains visible. This is
@@ -109,7 +177,7 @@ clarify the result. STOP interrupts tracked goals and reports service responses
 without claiming physical rest. A cover's opening/closing state does not prove
 tilt movement. No travel time or physical progress percentage is estimated.
 
-New progress messages follow the HA language (Czech or English, English fallback)
+Progress messages follow the HA language (Czech or English, English fallback)
 and movement indicators respect reduced-motion preferences. Tracking is local to
 the current card instance and is cleared on configuration replacement or removal.
 
@@ -131,8 +199,9 @@ only explicitly supplied fields. Names, entity IDs, and `expandable` do not inhe
 | `layout`                | `detailed`                             | `detailed` or `inline`; inherits to rows/members |
 
 Angles use **0° = horizontal** and ±90° = vertical. The default single range
-−90°→0° preserves the earlier illustration. Bidirectional −90°→90° is horizontal
-at 50% and vertical at both ends. Custom ranges map linearly; inversion reverses
+−90°→0° maps 0% to vertical and 100% to horizontal in the illustration.
+Bidirectional −90°→90° is horizontal at 50% and vertical at both ends.
+Custom ranges map linearly; inversion reverses
 the visual input. **HA percentages, slider steps and outgoing commands never invert.**
 
 Merge explicit visual fields before filling preset defaults. An explicit parent
@@ -173,8 +242,8 @@ available during a pending movement request.
 
 ## Slider steps
 
-Both sliders now default to **10 percentage points**, including configurations
-without step options. To keep the earlier fine-grained selection, set both to `1`.
+Both sliders default to **10 percentage points**. For fine-grained target
+selection, set the corresponding step to `1`.
 Configure the axes independently:
 
 ```yaml
@@ -198,29 +267,27 @@ Home and End choose 0 and 100. Commands still wait for interaction completion;
 loading, changing steps and state updates never send commands. Progress tolerances
 are independent of the step size.
 
-
 ## Layouts
 
-The default `layout: detailed` uses the tile layout. Since beta 9 it uses the same
-graduated sliders as inline; beta 8 retained its earlier detailed controls. The optional
+The default `layout: detailed` uses the tile layout. Both layouts use filled
+position tracks and graduated tilt sliders. The optional
 `layout: inline` keeps both sliders, supported STOP and Open / Close controls
 in one row when space permits. On narrow cards the sliders move below the
 heading. The group arrow expands directly to members, whose layout inherits from
 the group unless explicitly overridden.
 
-The inline position bar is filled. Since **beta 6**, the tilt bar uses a fixed
-graduated lamella scale based on the configured angle and inversion. Mixed or
+The tilt bar uses a fixed graduated lamella scale based on the configured angle
+and inversion. Mixed or
 incomplete group readings are also shown in full below the row; unknown readings
 or incompatible mappings do not invent a common angle. Targets appear above the
 bar, without text covering the track. Settled successful results return the row
-to its ordinary state; full details remain available from the heading. In the
-beta 7, a tolerance result that later becomes historical is visible
-again. Pending responses, failures and unconfirmed results remain visible.
+to its ordinary state; full details remain available from the heading. A
+tolerance result that later becomes historical is visible again. Pending responses,
+failures and unconfirmed results remain visible.
 Native slider gestures, RTL direction and release-only dispatch are preserved.
 In the inline layout, select the heading
 to open the full detail; opening it cancels unfinished slider previews without
-sending them. Step settings do not round HA reports. Beta 7 has had initial
-owner-operated Overkiz checks; other integrations remain unverified.
+sending them. Step settings do not round HA reports.
 
 ```yaml
 type: custom:advanced-blind-card
@@ -234,14 +301,13 @@ blinds:
   - entity: cover.office
 ```
 
-In beta 8, `show_buttons: true` shows direct **↑ / ↓**
+In the inline layout, `show_buttons: true` shows direct **↑ / ↓**
 buttons at all widths: side by side at 430 px or narrower, stacked above that.
 Mobile arrows and STOP have 44 × 44 px targets; the stacked desktop arrows are
 44 × 28 px. The name column is narrower on desktop to leave more space for sliders.
 With `show_buttons: false`, arrows are hidden while STOP remains directly accessible,
 including while a movement response is pending. Expanding a group sends no command;
 direct arrows cancel an unfinished slider preview before sending their own command.
-Beta 7 used a **⋮** menu on narrow cards. No YAML change is needed.
 
 Inline layout, rendered with simulated Home Assistant entities:
 
@@ -249,28 +315,21 @@ Inline layout, rendered with simulated Home Assistant entities:
 | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | ![Mobile inline card with an expanded group and direct arrows](images/inline-mobile-dark.png) | ![Desktop inline card with direct arrows and wider sliders](images/inline-desktop-light.png) |
 
-Six ordinary collapsed rows measure 462 px high at 490 px wide in the local
-mock-browser fixture. Expanded members, long names, errors, motion and unresolved
-targets can increase the height. Important readings and results remain visible;
+Expanded members, long names, errors, motion and unresolved targets can increase
+the height. Important readings and results remain visible;
 ordinary idle gesture instructions stay available to assistive technology.
-The owner confirmed passive use of the earlier inline layout and supplied HA
-screenshots of responsive arrows. The owner also independently reported working
-arrows and STOP. These observations do not verify beta 5; the evidence below
-distinguishes owner observations from local verification.
 
 ### Detailed tile layout
 
 The position and tilt controls sit side by side, switching to a single column
-in a narrow card. Beta 9 uses graduated tilt and filled
-position tracks in this layout. Expanded members
-use a separate background, and supported STOP remains available with Open / Close
+in a narrow card. Expanded members use a separate background, and supported STOP
+remains available with Open / Close
 hidden. This layout uses the existing configuration options.
 
 An incomplete group reading shows a compact range with `+ ?`; the full uncertainty
 and eligibility explanations remain below the sliders. During interaction, the
 preview target and reported values appear below the controls. Progress for each
 axis spans the row and retains individual member results when the group is collapsed.
-
 
 ## Language, accessibility and visual editor
 
@@ -283,8 +342,8 @@ Sliders support native keyboard interaction; release the key or finish interacti
 to send, and use Escape to cancel. Group controls distinguish a chosen target from
 reported ranges. Numeric outputs have live announcements disabled; progress
 changes use polite announcements. Names remain accessible when headings are hidden,
-and expansion retains focus on its button. Actual screen-reader support remains
-unverified; browser checks alone do not establish assistive-technology compatibility.
+and expansion retains focus on its button. Screen-reader compatibility is not
+guaranteed.
 
 The visual editor for an existing card changes only global `layout`, `show_buttons`,
 `show_name`, `show_state`, `show_values`, `position_step`, `tilt_step`, and
@@ -301,153 +360,28 @@ valid. Unsupported source YAML is reported for correction in YAML, without repai
 or removal of its fields. Loading, rendering, validation and passive preview
 updates never send motor commands.
 
-## Installation and updates
+## Compatibility and limits
 
-For a manual installation, [build the card](#development) from source or
-download `advanced-blind-card.js` from the
-[0.1.1 release](https://github.com/pekur/advanced-blind-card/releases/tag/v0.1.1).
-Copy the JS into `www/` within your
-Home Assistant configuration directory. This is a dashboard resource, not a
-`custom_components` integration.
-Register one **JavaScript module** dashboard resource:
-
-```text
-/local/advanced-blind-card.js?v=0.1.1
-```
-
-Add a manual card using the [configuration above](#configuration), replacing the
-example entity IDs. On update, replace the JS file and change the existing
-resource's query suffix to the new version or build hash, then fully reload the
-dashboard (for example Ctrl+F5 on desktop). Keep one active resource for this card.
-For an unreleased rebuild, use a new hash suffix even if the version is unchanged.
-
-### HACS installation
-
-Repository: [pekur/advanced-blind-card](https://github.com/pekur/advanced-blind-card).
-The first release, **v0.1.0-beta.1**, is an experimental prerelease with one
-`advanced-blind-card.js` asset. Add it as a custom repository; inclusion in the
-default HACS catalog is not claimed.
-Version **v0.1.0-beta.3** added responsive direct arrows. Version
-**v0.1.0-beta.5** adds lamella strips and quiet results. Beta 6 uses a graduated
-lamella scale; beta 7 adds tolerance-based progress and beta 8 direct mobile arrows.
-
-The version-selection procedure was confirmed for beta 1 with HACS **2.0.5** and
-frontend **20250128065759**. In that environment the initial default download
-selected a commit. Explicitly selecting the release through the other-version
-selector was necessary to make HACS report **v0.1.0-beta.1** as installed.
-
-#### Installation and migration from a manual resource
-
-1. Add the repository URL above to HACS as a **Dashboard** custom repository.
-2. Open **Download**, or **Redownload** from the card's HACS menu if already
-   installed. Expand the option for a different version and explicitly select
-   **v0.1.1**. Check that the download dialog names this tag rather than a
-   commit. If this beta is not offered, check the release and any HACS error;
-   do not substitute a commit.
-3. When migrating from a manual installation, save its `/local/` resource URL
-   and keep the JS file for rollback. Remove only that resource registration
-   before confirming the HACS download.
-4. Confirm the download and use the **JavaScript module** resource provided by
-   HACS, normally `/hacsfiles/advanced-blind-card/advanced-blind-card.js` with its
-   cache query. Before fully reloading, verify that only one resource loads this
-   card. Check the installed version in HACS; the resource query is a cache key,
-   not a version label.
-5. Fully reload the dashboard, then check loading, expansion and the editor
-   without moving motors. For later updates, select the intended release in
-   HACS and refresh the dashboard cache. Re-downloading the same beta does not
-   verify an update between versions.
-
-If migrating from a manual installation and loading fails, disable the HACS
-resource, restore the saved manual resource, and reload. Keep only one active
-resource. A beta 1 → beta 2 update was owner-confirmed; the beta 5 update and actual
-rollback remain unverified. Beta 5 adds no configuration keys; returning to beta 4
-needs no YAML changes. When returning from a build with `layout` to beta 1,
-restore the saved beta 1 YAML first: remove `layout` at card, row and member level, because beta 1
-rejects this option. Keep the existing single resource when changing HACS versions.
-See the official
-[HACS dashboard requirements](https://www.hacs.dev/docs/publish/plugin/) and
-[custom repository instructions](https://www.hacs.dev/docs/faq/custom_repositories/).
-The version selector is also visible in the
-[tested HACS frontend source](https://github.com/hacs/frontend/blob/20250128065759/src/components/dialogs/hacs-download-dialog.ts).
-
-## Verification and limits
-
-The reviewed lamella implementation passed check/build, 146 Node tests and
-266 mock-browser scenarios (21 lamella, 16 RTL, 20 arrows, 35 inline,
-164 regressions, two previous review regressions and eight timeout/STOP checks)
-in Edge. Independent review found a held-service timeout losing its visible
-unconfirmed warning. It was fixed and independently rechecked, with no remaining
-findings. The beta 5 bundle differs from that reviewed and committed
-implementation only in its version header and includes complete license notices.
-The owner confirmed installing beta 2 through HACS, loading without errors or
-observed movement, and passive inline menu/expansion use. These are observations,
-not a server-file hash or proof of physical command delivery. Earlier motor checks
-concern earlier builds. Later owner reports and screenshots show the responsive
-arrows in HA, and the owner independently reported working arrows and STOP, without
-a captured service trace or server-file hash. Owner screenshots of the filled-slider
-build prompted this UX revision; they do not establish a successful beta 5 smoke
-test. Beta 5 has only local tests and no real-device verification.
-
-For beta 7, the owner reported a successful passive load and group expansion.
-In supervised Overkiz checks, a bedroom tilt target of 10% was reported as 9%
-and its waiting highlight cleared without an error; a position target of 10%
-was reported as exactly 10%, as was a later position target of 20%. A group tilt
-target of 90% was reported as 91% by both members and the waiting highlight
-cleared. In a subsequent test, the card showed a mixed starting tilt of 10% and
-0%, then 21% for both members after a common target of 20%; the owner reported
-the behavior was as expected. These are owner observations and screenshots,
-not a server-file hash or a measured two-second timing. Position tolerance,
-different group member results and STOP in beta 7 remain unverified on devices.
-The local beta 7 candidate passed build, Biome, 153 Node tests and 199 simulated
-browser regression scenarios; implementation and distribution reviews were
-completed, and the downloaded public JS matched the reviewed artifact.
-
-For beta 8, the owner supplied phone and desktop screenshots in light and dark
-themes, including an expanded group, and reported that the controls work well.
-These observations do not include a captured service trace or HA server-file hash.
-The beta 8 candidate passed build, Biome, 153 Node tests and 178 simulated browser
-scenarios; the downloaded public JS matched the independently reviewed artifact.
-
-For beta 9, the owner confirmed passive loading and group expansion without error
-or observed movement, and supplied screenshots of the detailed layout. The owner
-also configured a second group; screenshots show its reported mixed position range.
-These observations are not an HA server-file hash or a service trace. The beta 9
-candidate passed build, Biome, 153 Node tests, 174 adapted browser regressions and
-17 focused scenarios; the downloaded public JS matched the reviewed artifact.
-
-For beta 10, the owner reported successful passive loading, editor description
-and mixed-range display checks. The `show_values: false` mixed-range case was
-verified in simulation but was not separately reported on real HA. No HA server
-file hash or service trace was captured during these checks. The beta 10 candidate
-passed build, Biome, 153 Node tests, 176 adapted browser regressions and 17 focused
-scenarios; the downloaded public JS matched the reviewed artifact.
-
-Version 0.1.0 was published as a stable release after independent candidate review
-and explicit maintainer acceptance of the documented limits. Its downloaded JS
-matched the reviewed build; only the version header differs from beta 10. The
-owner confirmed installation through HACS and successful passive loading and
-expansion/collapse of both groups without errors or observed motor movement.
-This is an owner report, not an HA server-file hash or a service trace, and does
-not close the other verification gaps below.
-
-| Area                                                                           | Evidence and remaining limits                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Individual/group motor control                                                 | Owner-operated Overkiz checks on earlier functional builds covered position, tilt, STOP, independent/shared commands and different member results.                                                                                                                                                                               |
-| Released detailed layout and steps                                             | Independent code reviews and mock browser regressions; owner-operated passive HA checks covered loading/reload, expansion, both themes, editor changes, defaults, YAML key removal and save/reopen without observed movement. New steps have not been physically exercised.                                                      |
-| Android                                                                        | Passive HA app check on a Pixel 9 Pro with an Android beta. Exact Android/app/WebView builds and native touch command delivery are unverified.                                                                                                                                                                                   |
-| Unsupported tilt, unavailable entities, partial failures, bidirectional motors | Automated capability, dispatch, progress and UI mocks. No suitable real devices were available for these cases. Visual bidirectional mapping does not establish motor compatibility.                                                                                                                                             |
-| Accessibility and browsers                                                     | Native keyboard, focus, DOM/SSR, simulated input events, emulated touch and mock theme contrast checked in Edge. Actual screen readers, other browser engines and forced CSS fallbacks are unverified.                                                                                                                           |
-| Release artifact                                                               | Public beta 1, 3 and 4 JS assets matched their reviewed builds byte for byte. The beta 5 bundle matches the reviewed implementation except for its version header and includes complete licenses. Compare a downloaded beta 5 asset with the SHA256 in its release notes.                                                        |
-| HACS                                                                           | Owner confirmed beta 1 installation, then updating to beta 2 with one resource and passive loading/menu/expansion without errors or observed movement on HACS 2.0.5 / frontend 20250128065759. Earlier beta 1 checks included the editor. HA server-file hash, actual rollback and minimum supported versions remain unverified. |
-
-The earlier owner-reported HA version was 2026.10.2; the later description
-"latest HA" did not pin an exact server or app build for the beta 1 HACS check.
-For beta 2 the owner reported Core/Supervisor 2026.10.4, OS 18.3 and HA frontend
-20260930.5, with HACS 2.0.5 / frontend 20250128065759. Beta 1
-underwent independent code and packaging reviews, including verification of fixes,
-and was published with maintainer approval of the stated test gaps. Owner reports
-are observations, not a server-file hash or a trace of HA service calls. These
-checks do not establish compatibility with every motor or HA/HACS version.
+The card requires Home Assistant `cover` entities. Position and tilt controls
+use `current_position`, `current_tilt_position` and the entity's supported
+features. Actions also require the corresponding `cover` service to be available.
+Missing, unknown or unavailable data is shown explicitly; unsupported controls
+cannot send commands. STOP uses each independently supported stop channel.
+- **Integrations:** compatibility depends on the capabilities and state updates
+  exposed by the integration. A visual tilt mapping does not change motor behavior
+  or add features the integration does not support.
+- **Groups:** configure member entities directly in `entities`. The card sends
+  commands separately, reports partial failures and never treats a group as an
+  atomic operation. There is no automatic retry or corrective movement.
+- **Progress:** a stable HA reading within tolerance is an estimate of target
+  attainment, not proof of physical rest. Service acceptance, including STOP
+  acceptance, does not prove that a motor reached its target or stopped.
+  See [command progress](#command-progress).
+- **Browsers and accessibility:** the UI uses native range inputs, CSS container
+  queries and themed controls. Support is not guaranteed across every browser,
+  WebView or screen reader.
+- **Versions:** no minimum supported HA or HACS version is specified. The card
+  does not guarantee compatibility with every integration or device.
 
 ## Development
 
@@ -487,15 +421,16 @@ is tracked for initial HACS repository validation; commit the freshly built bund
 with source changes that affect it. It uses LF line endings to preserve its bytes
 across checkouts and is excluded from Biome's source checks. Other generated files
 remain ignored. A release asset must match this built file byte for byte.
-HACS 2.0.5 filters prereleases by default during repository registration, so the
-tracked JS also permits initial structure validation before selecting a beta.
-See the pinned [release filtering](https://github.com/hacs/integration/blob/2.0.5/custom_components/hacs/repositories/base.py)
-and [JS discovery](https://github.com/hacs/integration/blob/2.0.5/custom_components/hacs/repositories/plugin.py).
 
 TypeScript checks the source, Lit supplies reactive web components, esbuild produces
 a single browser ES module with Lit included, and Biome handles linting and
 formatting. pnpm is pinned in `package.json`.
-No development server or CI is included.
+
+[HACS validation](.github/workflows/hacs.yml) runs on pushes, pull requests,
+a daily schedule and manual dispatch, without ignored checks. It validates HACS
+repository requirements; it does not run the local build, Node tests or browser
+smoke suite. Run those commands locally as described above. No development server
+is included.
 
 The esbuild dependency's install script is explicitly disabled in
 `pnpm-workspace.yaml`. The build uses its platform binary installed through optional
