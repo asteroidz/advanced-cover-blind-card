@@ -557,6 +557,172 @@ try {
     assert.equal(layout.calls, 0);
     console.log(`PASS ${width}px two-line inline headers, quiet healthy group`);
   }
+  // The new design layout has individual panes with actual reports, a
+  // shared drag surface, and independent controls when the group expands.
+  await command("Emulation.setDeviceMetricsOverride", {
+    width: 360,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await run(async () => {
+    calls.length = 0;
+    hass.states["cover.one"].attributes.current_position = 70;
+    hass.states["cover.two"].attributes.current_position = 40;
+    card.hass = { ...hass };
+    card.setConfig({
+      type: "custom:advanced-cover-blind-card",
+      layout: "design",
+      position_step: 10,
+      blinds: [
+        {
+          name: "Pair",
+          entities: [
+            { entity: "cover.one", design_mode: "cover" },
+            { entity: "cover.two", design_mode: "blind" },
+          ],
+        },
+      ],
+    });
+    await card.updateComplete;
+  });
+  await settle();
+  const graphic = await run(() => {
+    const row = card.shadowRoot.querySelector('[data-row="row-0"]');
+    const input = row.querySelector(".design-position-input");
+    const b = input.getBoundingClientRect();
+    const buttons = row.querySelector(".buttons").getBoundingClientRect();
+    return {
+      panes: [...row.querySelectorAll(".design-pane")].map((p) => [
+        p.dataset.designMode,
+        p.dataset.position,
+      ]),
+      tilt: row.querySelectorAll('[data-axis="tilt"]').length,
+      rect: { x: b.x, y: b.y, w: b.width, h: b.height },
+      buttonsBelow: buttons.top >= b.bottom,
+    };
+  });
+  assert.deepEqual(graphic.panes, [
+    ["cover", "70"],
+    ["blind", "40"],
+  ]);
+  assert.equal(graphic.tilt, 0);
+  assert.ok(
+    graphic.buttonsBelow && graphic.rect.h >= 150 && graphic.rect.w > 0,
+  );
+  assert.deepEqual(await calls(), []);
+  const dragX = graphic.rect.x + graphic.rect.w / 2;
+  const dragY = (fraction) => graphic.rect.y + graphic.rect.h * fraction;
+  await command("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: dragX,
+    y: dragY(0.2),
+  });
+  await command("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: dragX,
+    y: dragY(0.2),
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await command("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: dragX,
+    y: dragY(0.7),
+    button: "left",
+    buttons: 1,
+  });
+  await settle();
+  assert.deepEqual(await calls(), []);
+  const preview = await run(() =>
+    [...card.shadowRoot.querySelectorAll(".design-pane")].map((p) => [
+      p.dataset.position,
+      p.dataset.designPreview,
+    ]),
+  );
+  assert.deepEqual(preview, [
+    ["30", "true"],
+    ["30", "true"],
+  ]);
+  await command("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: dragX,
+    y: dragY(0.7),
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+  await settle();
+  const designCalls = await calls();
+  assert.equal(designCalls.length, 2);
+  assert.ok(
+    designCalls.every(
+      (c) => c.service === "set_cover_position" && c.data.position === 30,
+    ),
+  );
+  const reports = await run(() =>
+    [...card.shadowRoot.querySelectorAll(".design-pane")].map(
+      (p) => p.dataset.position,
+    ),
+  );
+  assert.deepEqual(reports, ["70", "40"]);
+  console.log(
+    "PASS graphical group drag previews and commits once to each member",
+  );
+  await run(async () => {
+    calls.length = 0;
+    card.shadowRoot.querySelector(".expand").click();
+    await card.updateComplete;
+  });
+  await settle();
+  const designAxes = await run(() =>
+    [...card.shadowRoot.querySelectorAll("[data-row]")].map(
+      (row) =>
+        row.querySelectorAll(":scope > .design-controls [data-axis=tilt]")
+          .length,
+    ),
+  );
+  assert.deepEqual(designAxes, [0, 0, 1]);
+  assert.deepEqual(await calls(), []);
+  console.log(
+    "PASS design group expansion preserves per-member modes and tilt",
+  );
+  await run(async () => {
+    card.setConfig({
+      type: "custom:advanced-cover-blind-card",
+      layout: "design",
+      blinds: [{ entity: "cover.two", design_mode: "blind" }],
+    });
+    await card.updateComplete;
+    card.shadowRoot.querySelector(".design-position-input").focus();
+  });
+  await settle();
+  // Keyboard uses the same release-only controller lifecycle.
+  await command("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "ArrowUp",
+    code: "ArrowUp",
+    windowsVirtualKeyCode: 38,
+  });
+  await settle();
+  assert.deepEqual(await calls(), []);
+  assert.equal(
+    await run(
+      () => card.shadowRoot.querySelector(".design-pane").dataset.position,
+    ),
+    "50",
+  );
+  await command("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "ArrowUp",
+    code: "ArrowUp",
+    windowsVirtualKeyCode: 38,
+  });
+  await settle();
+  assert.equal((await calls())[0].service, "set_cover_position");
+  assert.equal((await calls())[0].data.position, 50);
+  console.log("PASS design position keyboard preview and commit");
   await command("Browser.close").catch(() => {});
 } finally {
   socket?.close();

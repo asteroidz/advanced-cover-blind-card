@@ -61,6 +61,56 @@ export class ConfigDraft {
       (globalFields.has(field) ? this.raw[field] : visual?.[field]) ?? "",
     );
   }
+  designEntities() {
+    if (!this.editable) return [];
+    try {
+      const parsed = parseConfig(this.raw);
+      return parsed.rows
+        .flatMap((row) => {
+          if (row.kind === "single")
+            return row.layout === "design" ? [row] : [];
+          return row.members.filter(
+            (member) => row.layout === "design" || member.layout === "design",
+          );
+        })
+        .map((member) => ({
+          entity: member.entity,
+          name: member.name ?? member.entity,
+          value: member.designMode ?? "",
+        }));
+    } catch {
+      return [];
+    }
+  }
+  updateDesignMode(
+    entity: string,
+    value: string,
+  ): Record<string, unknown> | undefined {
+    if (
+      !this.editable ||
+      !this.designEntities().some((member) => member.entity === entity)
+    )
+      return;
+    const setMode = (row: Record<string, unknown>) => {
+      if (row.entity !== entity) return row;
+      const next = { ...row };
+      if (value === "") delete next.design_mode;
+      else next.design_mode = value;
+      return next;
+    };
+    this.raw.blinds = (this.raw.blinds as Record<string, unknown>[]).map(
+      (row) =>
+        Array.isArray(row.entities)
+          ? {
+              ...row,
+              entities: row.entities.map((member) =>
+                setMode(member as Record<string, unknown>),
+              ),
+            }
+          : setMode(row),
+    );
+    return this.commit();
+  }
   update(
     field: EditorField,
     value: string,
@@ -85,6 +135,9 @@ export class ConfigDraft {
         target[field] =
           value === "true" ? true : value === "false" ? false : value;
     }
+    return this.commit();
+  }
+  private commit(): Record<string, unknown> | undefined {
     try {
       const next = structuredClone(this.raw);
       const visual = {

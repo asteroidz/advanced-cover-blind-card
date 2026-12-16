@@ -12,7 +12,13 @@ import {
   stateText,
   text,
 } from "./localize.ts";
-import { type Action, type Axis, entityFor, supports } from "./model.ts";
+import {
+  type Action,
+  type Axis,
+  entityFor,
+  supports,
+  tiltControlEnabled,
+} from "./model.ts";
 import type { Goal, ProgressStatus, StopAttempt } from "./progress.ts";
 
 interface MemberProgress {
@@ -117,7 +123,7 @@ export class GroupController extends SliderController {
   get tiltEnabled() {
     return (
       this.showTilt &&
-      this.members.every((member) => member.config?.showTilt !== false)
+      this.members.every((member) => tiltControlEnabled(member.config))
     );
   }
   get revision() {

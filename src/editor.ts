@@ -34,6 +34,38 @@ export class AdvancedCoverBlindCardEditor extends LitElement {
         }),
       );
   }
+  private changeDesignMode(entity: string, value: string) {
+    const config = this.draft.updateDesignMode(entity, value);
+    this.requestUpdate();
+    if (config)
+      this.dispatchEvent(
+        new CustomEvent("config-changed", {
+          detail: { config },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+  }
+  private designOptions() {
+    const members = this.draft.designEntities();
+    if (!members.length) return nothing;
+    return html`<fieldset><legend>${this.t("designMode")}</legend>
+      <p>${this.t("designHelp")}</p>
+      <div class="fields">
+        ${members.map(
+          (
+            member,
+            index,
+          ) => html`<label for=${`design-mode-${index}`}>${member.name}</label>
+          <select id=${`design-mode-${index}`} .value=${live(member.value)}
+            @change=${(event: Event) => this.changeDesignMode(member.entity, (event.currentTarget as HTMLSelectElement).value)}>
+            <option value="" .selected=${member.value === ""}>${this.t("default")} (${this.t("designCover")})</option>
+            <option value="cover" .selected=${member.value === "cover"}>${this.t("designCover")}</option>
+            <option value="blind" .selected=${member.value === "blind"}>${this.t("designBlind")}</option>
+          </select>`,
+        )}
+      </div></fieldset>`;
+  }
   private select(field: EditorField, label: MessageKey, mode = false) {
     const value = this.draft.value(field);
     return html`<label for=${field}>${this.t(label)}</label>
@@ -67,6 +99,7 @@ export class AdvancedCoverBlindCardEditor extends LitElement {
         <option value="" .selected=${value === ""}>${this.t("default")} (${this.t("detailed")})</option>
         <option value="detailed" .selected=${value === "detailed"}>${this.t("detailed")}</option>
         <option value="inline" .selected=${value === "inline"}>${this.t("inline")}</option>
+        <option value="design" .selected=${value === "design"}>${this.t("design")}</option>
       </select>`;
   }
   protected render() {
@@ -79,6 +112,7 @@ export class AdvancedCoverBlindCardEditor extends LitElement {
         ${this.select("show_tilt", "showTilt")}
       </div>
       <p id="layout-help">${this.t("layoutHelp")}</p>
+      ${this.designOptions()}
       <fieldset><legend>${this.t("steps")}</legend>
         <p id="step-help">${this.t("stepHelp")}</p><div class="fields">
         ${this.stepSelect("position_step", "positionStep")}

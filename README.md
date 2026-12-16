@@ -11,7 +11,7 @@ Fork of [Advanced Blind Card](https://github.com/pekur/advanced-blind-card) by P
 - Optional tilt controls, configurable for the entire card, a group or an individual cover.
 - Full-width position slider for roller shutters without tilt.
 - Open, Close and STOP controls.
-- Detailed and compact two-line inline layouts.
+- Detailed, compact two-line inline and graphical design layouts.
 - Configurable position and tilt slider steps.
 - Actual position ranges for groups instead of misleading averages.
 - Target progress and feedback for unavailable members, unsupported actions and command failures.
@@ -66,6 +66,42 @@ blinds:
 
 When a group or any of its members has tilt disabled, the group's shared tilt slider is hidden. Members with tilt enabled retain their own tilt controls when expanded. Position controls remain available for the group and its members.
 
+### Graphical design layout
+
+Use `layout: design` to show window illustrations. Each entity chooses its own
+`design_mode: cover` (roller shutter, the default) or `design_mode: blind`
+(venetian blind with tiltable slats). This setting is not accepted at card or
+group level.
+
+```yaml
+type: custom:advanced-cover-blind-card
+layout: design
+position_step: 1
+blinds:
+  - entity: cover.bedroom
+    name: Bedroom
+    design_mode: cover
+  - name: Living room
+    entities:
+      - entity: cover.living_shutter
+        design_mode: cover
+      - entity: cover.living_blind
+        design_mode: blind
+        tilt_step: 5
+```
+
+Drag vertically on the window illustration to preview a position: the top is
+100% open and the bottom is 0% closed. A command is sent only on release.
+Actual reported values remain visible, and the illustration does not simulate
+physical movement after a command. The graphical blind changes its slat
+appearance with tilt; use its separate tilt control. Cover mode hides tilt in
+the design layout, while blind mode respects `show_tilt`.
+
+Groups show each member's individual window. Drag the grouped illustration
+to select a common position, or expand the group to operate members separately.
+Collective tilt is available only when all members are blinds with tilt enabled.
+The Open, STOP and Close controls remain below the graphical controls.
+
 ### Options
 
 | Option                  | Default                                | Description                                                     |
@@ -76,7 +112,8 @@ When a group or any of its members has tilt disabled, the group's shared tilt sl
 | `entities`              | —                                      | List of at least two members for a group                        |
 | `name`                  | Entity name                            | Custom display name; unnamed groups show their member count     |
 | `expandable`            | `true`                                 | Allow a group to be expanded                                    |
-| `layout`                | `detailed`                             | `detailed` or `inline`                                          |
+| `layout`                | `detailed`                             | `detailed`, `inline` or `design`                                |
+| `design_mode`           | `cover`                                | Entity only: `cover` or `blind` in design layout                |
 | `show_tilt`             | `true`                                 | Show tilt controls and reports                                  |
 | `show_buttons`          | `true`                                 | Show Open and Close; STOP remains available                     |
 | `show_name`             | `true`                                 | Show the row name                                               |
@@ -116,11 +153,11 @@ blinds:
 | Position and tilt side by side, with controls below. | Name, state and percentages on the first line; sliders and controls on the second. |
 | With tilt disabled, position fills the slider area.  | With tilt disabled, position fills the available slider area.                      |
 
-Both layouts support expandable groups. Inline places the cover icon, name and state on the left of the header and reported position and tilt percentages on the right. Sliders, up/down, STOP and group expansion controls use the full row underneath. Healthy groups no longer display redundant eligibility or slider-release instructions; actual issues and command progress remain visible.
+All three layouts support expandable groups. Inline places the cover icon, name and state on the left of the header and reported position and tilt percentages on the right. Sliders, up/down, STOP and group expansion controls use the full row underneath. Healthy groups no longer display redundant eligibility or slider-release instructions; actual issues and command progress remain visible.
 
 ## Visual editor
 
-The visual editor supports global layout, display flags (including Show tilt), slider steps and tilt visualization. Define covers, groups and per-member overrides in YAML. Selecting Default removes an explicit global override.
+The visual editor supports global layout, display flags (including Show tilt), slider steps and tilt visualization. When design is used, it also offers illustration choices for each relevant entity. Define covers, groups and other per-member overrides in YAML. Selecting Default removes an explicit global override.
 
 ## Group behavior and command feedback
 

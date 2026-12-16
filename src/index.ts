@@ -3,6 +3,11 @@ import { keyed } from "lit/directives/keyed.js";
 import { live } from "lit/directives/live.js";
 import "./editor.ts";
 import { CoverController } from "./controller.ts";
+import {
+  curtainGeometry,
+  positionFromKey,
+  positionFromPointer,
+} from "./design.ts";
 import { GroupController } from "./group.ts";
 import {
   errorNotice,
@@ -18,12 +23,14 @@ import {
   type CardConfig,
   type CoverConfig,
   defaultTiltVisual,
+  designModeFor,
   entityFor,
   type HomeAssistant,
   parseConfig,
   type RowSettings,
   sharedTiltVisual,
   snapTarget,
+  tiltControlEnabled,
 } from "./model.ts";
 import {
   barPresentation,
@@ -137,7 +144,9 @@ export class AdvancedCoverBlindCard extends LitElement {
         const controller = new GroupController(
           members.map((view) => view.controller as CoverController),
           () => this.requestUpdate(),
-          row.showTilt,
+          row.showTilt &&
+            (row.layout !== "design" ||
+              row.members.every((member) => designModeFor(member) === "blind")),
         );
         const view: View = {
           id,
@@ -340,6 +349,7 @@ export class AdvancedCoverBlindCard extends LitElement {
   private row(view: View): ReturnType<typeof keyed> {
     const controller = view.controller;
     const inline = view.settings.layout === "inline";
+    const design = view.settings.layout === "design";
     const group =
       controller instanceof GroupController ? controller : undefined;
     const revision = controller.revision;
@@ -377,26 +387,27 @@ export class AdvancedCoverBlindCard extends LitElement {
     const expand = group && view.expandable ? this.expandButton(view) : nothing;
     const sliders = keyed(
       view.inputRevision,
-      html`<div class="sliders">${this.axesFor(view).map((axis) => this.slider(view, axis, this.t(axis)))}</div>`,
+      html`<div class=${design ? "design-controls" : "sliders"}>${this.axesFor(view).map((axis) => this.slider(view, axis, this.t(axis)))}</div>`,
     );
     const transport = group?.results.length
       ? html`<details class="transport"><summary>${this.t("responses")}</summary><p class="state">${this.t("result", { accepted: group.results.filter((r) => r.status === "accepted").length, failed: group.results.filter((r) => r.status === "failed").length, skipped: group.results.filter((r) => r.status === "skipped").length })}</p></details>`
       : nothing;
     const details = html`${this.movement(view)}
-      ${inline ? nothing : sliders}
+      ${inline || design ? nothing : sliders}
       ${this.controlDetails(view)}
       ${this.axesFor(view).map((axis) => html`<div id=${`${this.axisId(view, axis)}-progress`} class="progress" data-progress-axis=${axis}>${this.axisProgress(view, axis, this.report(view, axis))}</div>`)}`;
     return keyed(
       `${view.id}-${revision}`,
-      html`<section class=${`row${view.parent ? " child" : ""}${inline ? " inline" : ""}`} data-row=${view.id} data-layout=${view.settings.layout} aria-label=${this.nameFor(view)}>
-      ${inline ? html`<div class="inline-grid"><div class="inline-header">${inlineHeading}${this.inlineReadings(view)}</div>${sliders}<div class="inline-actions">${view.settings.showButtons ? html`<div class="inline-arrows">${this.button(view, "open", this.t("open"), "↑", false, true)}${this.button(view, "close", this.t("close"), "↓", false, true)}</div>${this.menuButton(view)}` : nothing}${this.stopButton(view)}${expand}</div></div>` : html`<div class="heading">${heading}${expand}</div>`}
-      ${inline ? html`<div id=${`${view.id}-details`} ?hidden=${!view.detailsOpen}>${details}${transport}</div>` : details}
+      html`<section class=${`row${view.parent ? " child" : ""}${inline ? " inline" : design ? " design" : ""}`} data-row=${view.id} data-layout=${view.settings.layout} aria-label=${this.nameFor(view)}>
+      ${inline ? html`<div class="inline-grid"><div class="inline-header">${inlineHeading}${this.inlineReadings(view)}</div>${sliders}<div class="inline-actions">${view.settings.showButtons ? html`<div class="inline-arrows">${this.button(view, "open", this.t("open"), "↑", false, true)}${this.button(view, "close", this.t("close"), "↓", false, true)}</div>${this.menuButton(view)}` : nothing}${this.stopButton(view)}${expand}</div></div>` : html`<div class="heading">${heading}${design ? nothing : expand}</div>`}
+      ${design ? sliders : inline ? html`<div id=${`${view.id}-details`} ?hidden=${!view.detailsOpen}>${details}${transport}</div>` : details}
       ${
         inline
           ? nothing
           : html`<div class="buttons">${view.settings.showButtons ? this.button(view, "open", this.t("open"), "↑") : nothing}
-        ${this.stopButton(view)}${view.settings.showButtons ? this.button(view, "close", this.t("close"), "↓") : nothing}</div>`
+        ${this.stopButton(view)}${view.settings.showButtons ? this.button(view, "close", this.t("close"), "↓") : nothing}${design ? expand : nothing}</div>`
       }
+      ${design ? details : nothing}
       ${controller.pending && !inline ? html`<p class="pending" role="status">${this.t("sending")}</p>` : nothing}
       ${controller.error ? html`<p class="error" role="alert">${controller.errorText(this.hass?.language)}</p>` : nothing}
       ${group && !view.expanded ? view.members.filter((member) => member.controller.error).map((member) => html`<p class="error" role="alert">${this.nameFor(member)}: ${member.controller.errorText(this.hass?.language)}</p>`) : nothing}
@@ -652,7 +663,7 @@ export class AdvancedCoverBlindCard extends LitElement {
     const visible =
       view.controller instanceof GroupController
         ? view.controller.tiltEnabled
-        : view.settings.showTilt;
+        : tiltControlEnabled(view.controller.config);
     return visible ? ["position", "tilt"] : ["position"];
   }
   private axisId(view: View, axis: Axis) {
@@ -823,6 +834,66 @@ export class AdvancedCoverBlindCard extends LitElement {
       <p id=${`${view.id}-instruction`} class="description">${shared}</p>
     </div>`;
   }
+  private graphicalReport(member: View, axis: Axis) {
+    const controller = member.controller as CoverController;
+    const entity = entityFor(controller.snapshot);
+    return controller.hass?.connected &&
+      entity &&
+      ["open", "closed", "opening", "closing"].includes(entity.state)
+      ? controller.reported(axis)
+      : null;
+  }
+  private designWindow(view: View, member: View) {
+    const controller = member.controller as CoverController;
+    const mode = designModeFor(controller.config);
+    const actual = this.graphicalReport(member, "position");
+    const actualTilt = this.graphicalReport(member, "tilt");
+    const preview = (axis: Axis) => {
+      if (
+        view.controller.draft?.axis === axis &&
+        view.controller.draft.touched &&
+        !controller.reason(axis)
+      )
+        return view.controller.draft.value;
+      if (
+        controller.draft?.axis === axis &&
+        controller.draft.touched &&
+        !controller.reason(axis)
+      )
+        return controller.draft.value;
+      return undefined;
+    };
+    const positionPreview = preview("position");
+    const showTilt = mode === "blind" && member.settings.showTilt;
+    const tiltPreview = showTilt ? preview("tilt") : undefined;
+    const shownPosition = positionPreview ?? actual;
+    const shownTilt = showTilt ? (tiltPreview ?? actualTilt) : null;
+    const geometry = curtainGeometry(
+      shownPosition,
+      shownTilt,
+      member.settings.tiltVisual,
+    );
+    const target = barPresentation(
+      [actual],
+      this.axisStatuses(member, "position"),
+      positionPreview,
+    ).target;
+    const previewing =
+      positionPreview !== undefined || tiltPreview !== undefined;
+    return html`<div class="design-pane" data-design-mode=${mode} data-design-preview=${String(previewing)} data-position=${shownPosition ?? "unknown"} data-tilt=${shownTilt ?? "unknown"} aria-hidden="true" title=${this.nameFor(member)}>
+      <div class="design-glass"></div>
+      <div class="design-sash"></div>
+      ${
+        geometry.closed !== null
+          ? html`<div class="design-curtain" style=${`--closed:${geometry.closed}%;--slat-depth:${geometry.slatDepth ?? 8}px`} data-tilt-unknown=${String(showTilt && shownTilt === null)}></div>
+        <div class="design-bottom-rail" style=${`--closed:${geometry.closed}%`}></div>`
+          : html`<div class="design-unknown"><span>?</span></div>`
+      }
+      ${positionPreview !== undefined && actual !== null && actual !== positionPreview ? html`<div class="design-reported-line" style=${`--closed:${100 - actual}%`}></div>` : nothing}
+      ${target !== undefined && positionPreview === undefined && target !== actual ? html`<div class="design-target-line" style=${`--closed:${100 - target}%`}></div>` : nothing}
+      <div class="design-headrail"></div>
+    </div>`;
+  }
   private slider(view: View, axis: Axis, label: string) {
     const controller = view.controller;
     const group =
@@ -870,6 +941,8 @@ export class AdvancedCoverBlindCard extends LitElement {
       inputRevision === view.inputRevision &&
       (event.currentTarget as HTMLElement).isConnected;
     const inline = view.settings.layout === "inline";
+    const designPosition =
+      view.settings.layout === "design" && axis === "position";
     const members =
       controller instanceof GroupController ? controller.members : [controller];
     const values = members.map((member) => {
@@ -931,13 +1004,36 @@ export class AdvancedCoverBlindCard extends LitElement {
         ? (value ?? undefined)
         : undefined;
     const inputClass = [
+      designPosition ? "design-position-input" : "",
       !chosen && reported === null ? "unknown" : "",
       draft ? "range-editing" : "",
     ]
       .filter(Boolean)
       .join(" ");
+    const graphicPointer = (event: PointerEvent) => {
+      const input = event.currentTarget as HTMLInputElement;
+      if (
+        !current(event) ||
+        this.pointer?.id !== event.pointerId ||
+        this.pointer.input !== input ||
+        controller.draft?.mode !== "pointer"
+      )
+        return;
+      const rect = input.getBoundingClientRect();
+      const target = positionFromPointer(
+        event.clientY,
+        rect.top,
+        rect.height,
+        step,
+      );
+      if (target !== null) {
+        input.value = String(target);
+        controller.input(axis, target);
+      }
+    };
     const input = html`<input id=${id} type="range" min="0" max="100" step=${step} class=${inputClass || nothing}
         .value=${untouchedKeyboard ? noChange : live(String(value ?? 0))} ?disabled=${reason !== null}
+        aria-orientation=${designPosition ? "vertical" : "horizontal"}
         aria-label=${this.views.length === 1 && !group && !view.parent ? label : `${this.nameFor(view)} ${group ? this.t("targetAxis", { axis: label }) : label}`}
         aria-valuetext=${group || chosen || targetForAria !== undefined ? `${targetForAria !== undefined ? `${this.t("target")} ${this.t("percent", { value: targetForAria })}${draft ? ` ${this.t("preview")}` : ""}` : this.t("noTarget")}. ${this.t("reported")}: ${report}` : value === null ? this.t("unknown") : this.t("percent", { value })}
         aria-describedby=${`${id}-description ${id}-progress ${view.id}-instruction${mapReason ? ` ${id}-visual` : ""}`}
@@ -949,6 +1045,12 @@ export class AdvancedCoverBlindCard extends LitElement {
             this.pointer = { axis, id: event.pointerId, view, revision, input };
             try {
               input.setPointerCapture(event.pointerId);
+              if (designPosition) {
+                event.preventDefault();
+                input.focus({ preventScroll: true });
+                graphicPointer(event);
+                return;
+              }
               // A tap on the current seed emits no native input/change.
               // Compare the report, not begin()'s zero seed for mixed groups.
               const initial = controller.reported(axis);
@@ -959,6 +1061,14 @@ export class AdvancedCoverBlindCard extends LitElement {
             }
           }
         }}
+        @pointermove=${
+          designPosition
+            ? (event: PointerEvent) => {
+                if ((event.buttons & 1) !== 0) graphicPointer(event);
+              }
+            : nothing
+        }
+        @pointerup=${designPosition ? (event: PointerEvent) => graphicPointer(event) : nothing}
         @lostpointercapture=${(event: PointerEvent) => {
           if (current(event) && this.pointer?.id === event.pointerId)
             this.cancelInteraction();
@@ -990,7 +1100,21 @@ export class AdvancedCoverBlindCard extends LitElement {
             this.cancelInteraction();
           } else if (sliderKeys.has(event.key) && this.pointer)
             event.preventDefault();
-          else if (
+          else if (designPosition && sliderKeys.has(event.key)) {
+            event.preventDefault();
+            if (
+              controller.draft?.mode !== "keyboard" ||
+              controller.draft.axis !== axis
+            ) {
+              if (event.repeat) return;
+              this.prepare(view);
+              if (!controller.begin(axis, "keyboard")) return;
+            }
+            controller.input(
+              axis,
+              positionFromKey(controller.value(axis) ?? 0, event.key, step),
+            );
+          } else if (
             sliderKeys.has(event.key) &&
             event.repeat &&
             (controller.draft?.mode !== "keyboard" ||
@@ -1037,6 +1161,20 @@ export class AdvancedCoverBlindCard extends LitElement {
             else void controller.finish(axis, "keyboard");
           }
         }} />`;
+    if (designPosition) {
+      const windows = view.members.length ? view.members : [view];
+      return html`<section class="design-position">
+        <div class="design-position-label"><label for=${id}>${this.t("position")}</label>
+          ${revealValues ? html`<output for=${id} aria-live="off">${group ? this.report(view, axis, true) : this.graphicalReport(view, axis) === null ? this.t("unknown") : `${this.graphicalReport(view, axis)}%`}</output>` : nothing}
+          ${bar.target !== undefined ? html`<span class="design-preview-value">→ ${bar.target}%</span>` : nothing}
+        </div>
+        <div class="design-interaction" data-axis="position" data-disabled=${String(reason !== null)} data-tone=${bar.tone} title=${reason ?? this.t("designPosition")}>
+          <div class="design-gallery">${windows.map((member) => this.designWindow(view, member))}</div>
+          ${input}
+        </div>
+        ${view.members.length ? html`<div class="design-member-labels" aria-hidden="true">${windows.map((member) => html`<div>${member.settings.showName ? html`<span>${this.nameFor(member)}</span>` : nothing}${this.showValues(member, "position") ? html`<strong>${this.graphicalReport(member, "position") === null ? "?" : `${this.graphicalReport(member, "position")}%`}</strong>` : nothing}</div>`)}</div>` : nothing}
+      </section>`;
+    }
     const targetPosition =
       bar.target === undefined ? 0 : Math.min(100, Math.max(0, bar.target));
     const reportWidth = bar.target === undefined ? 8 : 2;
@@ -1454,6 +1592,40 @@ export class AdvancedCoverBlindCard extends LitElement {
       .inline-grid .inline-actions { gap:4px; }
       .inline-grid .inline-arrows { display:grid; height:auto; gap:4px; }
     }
+    .design-controls { display:grid; gap:8px; }
+    .design-controls > .slider { display:flex; grid-row:auto; }
+    .design-position { display:grid; gap:6px; min-width:0; }
+    .design-position-label { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--secondary-text-color,#666); }
+    .design-position-label output { margin-inline-start:auto; color:var(--primary-text-color,#212121); font-size:15px; }
+    .design-preview-value { font-weight:600; color:var(--primary-color,#03a9f4); font-variant-numeric:tabular-nums; }
+    .design-interaction { position:relative; border-radius:12px; min-width:0; isolation:isolate; }
+    .design-interaction:focus-within { outline:2px solid var(--primary-color,#03a9f4); outline-offset:3px; }
+    .design-gallery { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; height:240px; height:clamp(170px,64cqi,300px); }
+    .design-pane { position:relative; min-width:0; box-sizing:border-box; overflow:hidden; isolation:isolate; border:6px solid color-mix(in srgb,var(--primary-text-color,#212121) 23%,var(--card-background-color,#fff));
+      border-radius:8px; background:#bdd4de; box-shadow:inset 0 0 0 1px #42535b,0 2px 6px #0002; }
+    .design-glass { position:absolute; inset:0; background:linear-gradient(148deg,#98b9ce 0%,#dcebf1 48%,#b5d3dd 49%,#e0e8ec 100%); }
+    .design-glass::before { content:""; position:absolute; inset:0; background:linear-gradient(120deg,transparent 25%,#fff5 26%,#fff5 32%,transparent 33%,transparent 39%,#fff3 40%,#fff3 43%,transparent 44%); }
+    .design-sash { position:absolute; inset:0; box-shadow:inset 0 0 0 2px #53656c55; background:linear-gradient(90deg,transparent calc(50% - 1px),#758e9b55 calc(50% - 1px),#758e9b55 calc(50% + 1px),transparent calc(50% + 1px)); }
+    .design-curtain { position:absolute; inset:0 0 auto; height:var(--closed); box-shadow:0 4px 8px #0003; overflow:hidden; }
+    [data-design-mode="cover"] .design-curtain { background:repeating-linear-gradient(to bottom,#aeb8bf 0px,#d8dfe3 2px,#c3ccd2 10px,#7b8995 12px,#929ea7 13px); }
+    [data-design-mode="blind"] .design-curtain { background:repeating-linear-gradient(to bottom,#53636e 0px,#aebcc6 1px,#e6ecf0 2px,#8d9da9 var(--slat-depth),transparent var(--slat-depth),transparent 16px); box-shadow:none; }
+    [data-design-mode="blind"] .design-curtain::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent 10%,#58697699 10%,#58697699 calc(10% + 1px),transparent calc(10% + 1px),transparent 89%,#58697699 89%,#58697699 calc(89% + 1px),transparent calc(89% + 1px)); }
+    .design-curtain[data-tilt-unknown="true"] { background:repeating-linear-gradient(135deg,#aebcc6 0 4px,#8797a2 4px 6px,#cad6de 6px 12px); }
+    .design-headrail { position:absolute; inset:0 0 auto; height:12px; background:linear-gradient(#e4e9ec,#8d9ba4); box-shadow:0 2px 3px #0004; }
+    .design-bottom-rail { position:absolute; inset-inline:0; top:clamp(4px,calc(var(--closed) - 5px),calc(100% - 7px)); height:7px; background:linear-gradient(#e8edf0,#7a8995); box-shadow:0 2px 2px #0003; }
+    .design-bottom-rail::after { content:""; position:absolute; top:2px; left:calc(50% - 12px); width:24px; height:3px; border-radius:3px; background:#59687099; }
+    .design-target-line,.design-reported-line { position:absolute; inset-inline:0; top:clamp(1px,var(--closed),calc(100% - 2px)); height:0; border-top:2px dashed var(--primary-color,#03a9f4); z-index:2; }
+    .design-reported-line { border-color:#172631; }
+    .design-unknown { position:absolute; inset:0; display:grid; place-items:center; background:repeating-linear-gradient(135deg,#526b794d 0 6px,#c4d2d84d 6px 12px); color:#243b49; font-weight:700; font-size:24px; }
+    .design-position .design-position-input { position:absolute; inset:0; z-index:5; box-sizing:border-box; width:100%; height:100%; min-height:0; margin:0; opacity:0; writing-mode:vertical-lr; direction:rtl; touch-action:none; cursor:ns-resize; }
+    .design-interaction[data-disabled="true"] .design-position-input { cursor:default; }
+    .design-member-labels { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; font-size:11px; color:var(--secondary-text-color,#666); text-align:center; }
+    .design-member-labels > div { min-width:0; display:grid; gap:2px; overflow-wrap:anywhere; }
+    .design-member-labels strong { color:var(--primary-text-color,#212121); font-size:12px; font-variant-numeric:tabular-nums; }
+    .design .buttons { margin-top:10px; }
+    .design .control-details:not(:empty) .description:not(.sr-only):not(:empty) { margin-top:6px; }
+    .design .buttons .expand { flex:none; }
+    @media (forced-colors:active) { .design-pane { forced-color-adjust:none; border-color:CanvasText; } .design-interaction:focus-within { outline-color:Highlight; } }
     .motion-icon { display: inline-block; color: var(--primary-color, #03a9f4); animation: motion-pulse 1s ease-in-out infinite alternate; }
     @keyframes motion-pulse { from { opacity: 0.45; } to { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) { .motion-icon { animation: none; } }

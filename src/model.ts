@@ -34,8 +34,9 @@ export const defaultTiltVisual: TiltVisual = Object.freeze({
   maxAngle: 0,
   invert: false,
 });
+export type DesignMode = "cover" | "blind";
 export interface RowSettings {
-  readonly layout: "detailed" | "inline";
+  readonly layout: "detailed" | "inline" | "design";
   readonly showButtons: boolean;
   readonly showName: boolean;
   readonly showState: boolean;
@@ -53,6 +54,18 @@ export function snapTarget(value: number, step: number): number {
 export interface CoverConfig extends RowSettings {
   readonly entity: string;
   readonly name?: string;
+  readonly designMode?: DesignMode;
+}
+
+export function designModeFor(config?: CoverConfig): DesignMode {
+  return config?.designMode ?? "cover";
+}
+
+export function tiltControlEnabled(config?: CoverConfig): boolean {
+  return (
+    config?.showTilt !== false &&
+    (config?.layout !== "design" || designModeFor(config) === "blind")
+  );
 }
 
 export interface SingleRow extends CoverConfig {
@@ -122,7 +135,11 @@ function settingsFor(
     tiltVisual: { ...parent.tiltVisual },
   };
   if (value.layout !== undefined) {
-    if (value.layout !== "detailed" && value.layout !== "inline")
+    if (
+      value.layout !== "detailed" &&
+      value.layout !== "inline" &&
+      value.layout !== "design"
+    )
       throw new MessageError("layoutInvalid", { path: `${path}.layout` });
     explicit.layout = value.layout;
   }
@@ -233,7 +250,12 @@ export function parseConfig(value: unknown): CardConfig {
   ): CoverConfig => {
     if (!isRecord(row)) throw new MessageError("object", { path });
     for (const key of Object.keys(row))
-      if (key !== "entity" && key !== "name" && !optionKeys.includes(key))
+      if (
+        key !== "entity" &&
+        key !== "name" &&
+        key !== "design_mode" &&
+        !optionKeys.includes(key)
+      )
         throw new MessageError("option", { path, key });
     if (
       typeof row.entity !== "string" ||
@@ -242,8 +264,17 @@ export function parseConfig(value: unknown): CardConfig {
       throw new MessageError("entity", { path });
     if (seen.has(row.entity))
       throw new MessageError("duplicate", { path, entity: row.entity });
+    if (
+      row.design_mode !== undefined &&
+      row.design_mode !== "cover" &&
+      row.design_mode !== "blind"
+    )
+      throw new MessageError("designModeInvalid", {
+        path: `${path}.design_mode`,
+      });
     seen.add(row.entity);
     return Object.freeze({
+      ...(row.design_mode === undefined ? {} : { designMode: row.design_mode }),
       entity: row.entity,
       ...nameFor(row, path),
       ...settingsFor(row, parent, path).resolved,
@@ -331,7 +362,7 @@ export function actionReasonKey(
 ): MessageKey | null {
   const { hass, config, attached } = snapshot;
   if (!config) return "notConfigured";
-  if (action === "tilt" && config.showTilt === false) return "tiltDisabled";
+  if (action === "tilt" && !tiltControlEnabled(config)) return "tiltDisabled";
   if (!attached) return "notAttached";
   if (!hass?.connected) return "haDisconnected";
   const entity = entityFor(snapshot);
