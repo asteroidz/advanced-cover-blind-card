@@ -15,7 +15,12 @@ Fork of [Advanced Blind Card](https://github.com/pekur/advanced-blind-card) by P
 - Configurable position and tilt slider steps.
 - Actual position ranges for groups instead of misleading averages.
 - Target progress and feedback for unavailable members, unsupported actions and command failures.
-- English and Czech localization, with Home Assistant's theme colors.
+- Favorites for position and/or tilt, on individual covers or groups.
+- Responsive grid with up to four columns.
+- Custom window dimensions, colors and corner radius.
+- Day/night lighting using the Sun integration or a lux sensor.
+- Vertical position and horizontal tilt gestures, with optional report-driven animation.
+- English, Czech and French localization, with Home Assistant's theme colors.
 
 ![Detailed card with an individual blind and an expanded group](images/advanced-blind-card.png)
 
@@ -94,13 +99,107 @@ Drag vertically on the window illustration to preview a position: the top is
 100% open and the bottom is 0% closed. A command is sent only on release.
 Actual reported values remain visible, and the illustration does not simulate
 physical movement after a command. The graphical blind changes its slat
-appearance with tilt; use its separate tilt control. Cover mode hides tilt in
+appearance with tilt; drag horizontally on the illustration or use its separate tilt control. Horizontal drags on non-tiltable shutters are ignored. Cover mode hides tilt in
 the design layout, while blind mode respects `show_tilt`.
 
 Groups show each member's individual window. Drag the grouped illustration
 to select a common position, or expand the group to operate members separately.
 Collective tilt is available only when all members are blinds with tilt enabled.
 The Open, STOP and Close controls remain below the graphical controls.
+
+### Favorites
+
+Add up to 12 named presets to an individual entity or a group. Presets are
+not inherited by members and use exact integer percentages, independently of
+slider steps. Both axes must be supported for a combined preset.
+
+```yaml
+type: custom:advanced-cover-blind-card
+layout: design
+columns: 3
+blinds:
+  - entity: cover.bedroom
+    design_mode: cover
+    presets:
+      - name: Daylight
+        position: 80
+      - name: Cinema
+        position: 15
+      - name: Night
+        position: 0
+  - entity: cover.office
+    design_mode: blind
+    presets:
+      - name: Privacy
+        position: 30
+        tilt: 20
+      - name: Horizontal slats
+        tilt: 100
+```
+
+Combining position and tilt sends the position first and waits until all
+controlled members report an idle position within two percentage points of the
+target, for up to 120 seconds after the service response. Tilt is not sent if
+the first request fails, a required axis is unavailable, the wait times out,
+or the sequence is cancelled (including a new interaction, STOP, disconnection
+or leaving the card). Home Assistant reports are not proof of physical
+completion. The separate tilt slider remains available.
+
+### Responsive grid and design styling
+
+```yaml
+type: custom:advanced-cover-blind-card
+layout: design
+columns: 3
+design:
+  height: 220
+  width: 300
+  shutter_color: "#b6bec7"
+  frame_color: "#575f68"
+  glass_color: "#c5e0ef"
+  border_radius: 12
+  light_mode: auto
+  light_entity: sun.sun
+  animate: true
+  tilt_gesture: true
+blinds:
+  - entity: cover.bedroom
+    design_mode: cover
+  - entity: cover.office
+    design_mode: blind
+    design:
+      shutter_color: "#dcc8a9"
+  - entity: cover.living_room
+    design_mode: cover
+```
+
+`columns` is the maximum number of top-level rows per line (1–4). Columns
+reduce automatically on narrow screens. Design options inherit individually
+from the card to groups and members. A grouped illustration shares the group's
+height and width for a consistent drag surface; member dimensions apply when
+displayed separately, while colors and lighting can differ within the group.
+
+| Design option   | Default               | Description                                                                                |
+| --------------- | --------------------- | ------------------------------------------------------------------------------------------ |
+| `height`        | Responsive            | Height in pixels (120–600)                                                                 |
+| `width`         | Full available width  | Maximum width in pixels (100–800)                                                          |
+| `border_radius` | 12                    | Corner radius in pixels (0–40)                                                             |
+| `shutter_color` | Default slat palette  | Hex color `#RGB` or `#RRGGBB`                                                              |
+| `frame_color`   | Theme-derived         | Hex color                                                                                  |
+| `glass_color`   | Default glass palette | Hex color                                                                                  |
+| `light_mode`    | `auto`                | `auto`, `day`, `night` or `off`                                                            |
+| `light_entity`  | `sun.sun`             | Sun entity or illuminance sensor (unit `lx`)                                               |
+| `light_max`     | 10000                 | Lux value for maximum daylight intensity (1–200000)                                        |
+| `animate`       | `true`                | Short transitions between reported positions and tilts; respects reduced-motion preference |
+| `tilt_gesture`  | `true`                | Enable horizontal dragging on tiltable illustrations                                       |
+
+Automatic lighting is neutral if its entity is missing or unavailable; a lux
+sensor uses a night appearance below 10 lx and daylight intensity up to
+`light_max`. The indicator describes the configured source, not a sensor
+inside the shutter. No movement progress is extrapolated from time.
+
+The visual editor exposes global columns and appearance settings and individual
+illustration modes. Define favorites and per-row style overrides in YAML.
 
 ### Options
 
@@ -112,6 +211,9 @@ The Open, STOP and Close controls remain below the graphical controls.
 | `entities`              | —                                      | List of at least two members for a group                        |
 | `name`                  | Entity name                            | Custom display name; unnamed groups show their member count     |
 | `expandable`            | `true`                                 | Allow a group to be expanded                                    |
+| `columns`               | `1`                                    | Maximum responsive columns (card only, 1–4)                     |
+| `presets`               | —                                      | Named position and/or tilt favorites (row or group only)        |
+| `design`                | —                                      | Graphical appearance and gesture settings                       |
 | `layout`                | `detailed`                             | `detailed`, `inline` or `design`                                |
 | `design_mode`           | `cover`                                | Entity only: `cover` or `blind` in design layout                |
 | `show_tilt`             | `true`                                 | Show tilt controls and reports                                  |
@@ -178,6 +280,6 @@ The original card's tilt behavior remains the default. To switch an existing con
 
 ## Credits and license
 
-This project is a fork of [Advanced Blind Card](https://github.com/pekur/advanced-blind-card) by **Petr Kurka**, based on version 0.1.1 ([upstream commit edbd004](https://github.com/pekur/advanced-blind-card/commit/edbd00428e8b36430b550f6b61292891a99be4c4)). It adds configurable tilt visibility and full-width position controls for roller shutters while preserving the original card's group features.
+This project is a fork of [Advanced Blind Card](https://github.com/pekur/advanced-blind-card) by **Petr Kurka**, based on version 0.1.1 ([upstream commit edbd004](https://github.com/pekur/advanced-blind-card/commit/edbd00428e8b36430b550f6b61292891a99be4c4)). It adds configurable tilt visibility, new layouts, graphical controls, favorites, responsive styling and French localization while preserving the original project's group features.
 
 Licensed under the [MIT License](LICENSE). Original copyright and bundled dependency licenses are preserved.

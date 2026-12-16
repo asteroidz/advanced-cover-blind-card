@@ -723,6 +723,116 @@ try {
   assert.equal((await calls())[0].service, "set_cover_position");
   assert.equal((await calls())[0].data.position, 50);
   console.log("PASS design position keyboard preview and commit");
+  // v0.4.0: the horizontal gesture must not send a lift command.
+  await run(async () => {
+    calls.length = 0;
+    hass.language = "fr-FR";
+    hass.states["cover.two"].attributes.current_tilt_position = 50;
+    hass.states["sun.sun"] = {
+      entity_id: "sun.sun",
+      state: "below_horizon",
+      attributes: {},
+    };
+    card.hass = { ...hass };
+    card.setConfig({
+      type: "custom:advanced-cover-blind-card",
+      layout: "design",
+      columns: 2,
+      design: { height: 220, shutter_color: "#b6bec7" },
+      blinds: [
+        {
+          entity: "cover.two",
+          design_mode: "blind",
+          presets: [{ name: "Cinema", position: 15 }],
+        },
+        { entity: "cover.one", design_mode: "cover" },
+      ],
+    });
+    await card.updateComplete;
+  });
+  await settle();
+  const next = await run(() => {
+    const row = card.shadowRoot.querySelector('[data-row="row-0"]');
+    const r = row
+      .querySelector(".design-position-input")
+      .getBoundingClientRect();
+    const cardRect = card.shadowRoot.querySelector("ha-card");
+    return {
+      x: r.x,
+      y: r.y,
+      w: r.width,
+      h: r.height,
+      lang: cardRect.lang,
+      columns: getComputedStyle(cardRect).gridTemplateColumns.split(" ").length,
+      light: row.querySelector(".design-pane").dataset.light,
+    };
+  });
+  assert.equal(next.lang, "fr");
+  assert.equal(next.columns, 1);
+  assert.equal(next.light, "night");
+  assert.equal(Math.round(next.h), 220);
+  const x = (fraction) => next.x + next.w * fraction;
+  const gestureY = next.y + next.h * 0.5;
+  await command("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: x(0.2),
+    y: gestureY,
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await command("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: x(0.8),
+    y: gestureY,
+    button: "left",
+    buttons: 1,
+  });
+  await settle();
+  assert.deepEqual(await calls(), []);
+  assert.equal(
+    await run(() => card.shadowRoot.querySelector(".design-pane").dataset.tilt),
+    "80",
+  );
+  await command("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: x(0.8),
+    y: gestureY,
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+  await settle();
+  assert.equal((await calls()).length, 1);
+  assert.equal((await calls())[0].service, "set_cover_tilt_position");
+  assert.equal((await calls())[0].data.tilt_position, 80);
+  await run(async () => {
+    calls.length = 0;
+    card.shadowRoot.querySelector(".preset").click();
+    await card.updateComplete;
+  });
+  await settle();
+  assert.equal((await calls()).length, 1);
+  assert.equal((await calls())[0].data.position, 15);
+  await command("Emulation.setDeviceMetricsOverride", {
+    width: 900,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await settle();
+  assert.equal(
+    await run(
+      () =>
+        getComputedStyle(
+          card.shadowRoot.querySelector("ha-card"),
+        ).gridTemplateColumns.split(" ").length,
+    ),
+    2,
+  );
+  console.log(
+    "PASS responsive grid, French, lighting, tilt gesture, and favorites",
+  );
   await command("Browser.close").catch(() => {});
 } finally {
   socket?.close();

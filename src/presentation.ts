@@ -20,7 +20,27 @@ const labels: Record<ProgressCode, [string, string]> = {
   skipped: ["Vynecháno", "Skipped"],
 };
 
+const french: Record<ProgressCode, string> = {
+  sending: "Envoi",
+  waiting: "En attente de HA",
+  moving: "Mouvement signalé par HA",
+  reached: "Cible remontée par HA",
+  already: "Déjà à la cible selon HA",
+  near: "Proche · non confirmé",
+  tolerated: "Dans la tolérance selon HA",
+  unconfirmed: "Résultat non confirmé",
+  interrupted: "Interrompu · non confirmé",
+  failed: "Échec de commande",
+  unknown: "État inconnu",
+  unavailable: "Indisponible",
+  unsupported: "Non pris en charge",
+  replaced: "Cible remplacée",
+  skipped: "Ignoré",
+};
+
 export function compactProgress(status: ProgressStatus, language?: string) {
+  if (languageCode(language) === "fr")
+    return `${status.historical ? "Précédent : " : ""}${french[status.code]}${status.pending && status.code !== "sending" ? " · réponse en attente" : ""}`;
   const cs = languageCode(language) === "cs";
   return `${status.historical ? (cs ? "Dříve: " : "Earlier: ") : ""}${labels[status.code][cs ? 0 : 1]}${status.pending && status.code !== "sending" ? (cs ? " · odpověď čeká" : " · response pending") : ""}`;
 }

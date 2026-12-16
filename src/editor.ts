@@ -1,6 +1,10 @@
 import { css, html, LitElement, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import { ConfigDraft, type EditorField } from "./editor-model.ts";
+import {
+  ConfigDraft,
+  type DesignField,
+  type EditorField,
+} from "./editor-model.ts";
 import { languageCode, type MessageKey, noticeText, text } from "./localize.ts";
 import { type HomeAssistant, sliderSteps } from "./model.ts";
 
@@ -45,6 +49,72 @@ export class AdvancedCoverBlindCardEditor extends LitElement {
           composed: true,
         }),
       );
+  }
+  private changeDesign(field: DesignField, value: string) {
+    const config = this.draft.updateDesign(field, value);
+    this.requestUpdate();
+    if (config)
+      this.dispatchEvent(
+        new CustomEvent("config-changed", {
+          detail: { config },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+  }
+  private designAppearance() {
+    const fields: [DesignField, MessageKey][] = [
+      ["height", "designHeight"],
+      ["width", "designWidth"],
+      ["border_radius", "designRadius"],
+      ["shutter_color", "designShutterColor"],
+      ["frame_color", "designFrameColor"],
+      ["glass_color", "designGlassColor"],
+      ["light_mode", "designLightMode"],
+      ["light_entity", "designLightSource"],
+      ["light_max", "designLightMax"],
+      ["animate", "designAnimate"],
+      ["tilt_gesture", "designTiltGesture"],
+    ];
+    return html`<fieldset><legend>${this.t("designStyle")}</legend><div class="fields">
+      ${fields.map(([field, label]) => {
+        const value = this.draft.designValue(field);
+        const choices: [string, MessageKey][] | undefined =
+          field === "light_mode"
+            ? [
+                ["auto", "auto"],
+                ["day", "day"],
+                ["night", "night"],
+                ["off", "off"],
+              ]
+            : field === "animate" || field === "tilt_gesture"
+              ? [
+                  ["true", "yes"],
+                  ["false", "no"],
+                ]
+              : undefined;
+        return html`<label for=${`design-${field}`}>${this.t(label)}</label>
+          ${
+            choices
+              ? html`<select id=${`design-${field}`} .value=${live(value)} ?disabled=${!this.draft.editable}
+            @change=${(event: Event) => this.changeDesign(field, (event.currentTarget as HTMLSelectElement).value)}>
+            <option value="" .selected=${value === ""}>${this.t("default")}</option>
+            ${choices.map(([key, text]) => html`<option value=${key} .selected=${value === key}>${this.t(text)}</option>`)}
+          </select>`
+              : html`<input id=${`design-${field}`} type="text" .value=${live(value)} placeholder=${this.t("default")} ?disabled=${!this.draft.editable}
+            @change=${(event: Event) => this.changeDesign(field, (event.currentTarget as HTMLInputElement).value)}>`
+          }`;
+      })}
+    </div></fieldset>`;
+  }
+  private columnsSelect() {
+    const value = this.draft.value("columns");
+    return html`<label for="columns">${this.t("columns")}</label>
+      <select id="columns" .value=${live(value)} ?disabled=${!this.draft.editable}
+       @change=${(event: Event) => this.change("columns", (event.currentTarget as HTMLSelectElement).value)}>
+        <option value="" .selected=${value === ""}>${this.t("default")} (1)</option>
+        ${[1, 2, 3, 4].map((n) => html`<option value=${String(n)} .selected=${value === String(n)}>${n}</option>`)}
+      </select>`;
   }
   private designOptions() {
     const members = this.draft.designEntities();
@@ -107,12 +177,14 @@ export class AdvancedCoverBlindCardEditor extends LitElement {
       ${this.draft.error ? html`<p id="editor-error" class="error" role="alert">${noticeText(this.draft.error, this.hass?.language)}${!this.draft.editable ? ` ${this.t("invalidYaml")}` : ""}</p>` : nothing}
       <div class="fields">
         ${this.layoutSelect()}
+        ${this.columnsSelect()}
         ${this.select("show_buttons", "buttons")}${this.select("show_name", "names")}
         ${this.select("show_state", "states")}${this.select("show_values", "values")}
         ${this.select("show_tilt", "showTilt")}
       </div>
       <p id="layout-help">${this.t("layoutHelp")}</p>
       ${this.designOptions()}
+      ${this.designAppearance()}
       <fieldset><legend>${this.t("steps")}</legend>
         <p id="step-help">${this.t("stepHelp")}</p><div class="fields">
         ${this.stepSelect("position_step", "positionStep")}

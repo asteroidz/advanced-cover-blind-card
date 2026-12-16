@@ -5,12 +5,17 @@ import "./editor.ts";
 import { CoverController } from "./controller.ts";
 import {
   curtainGeometry,
+  designVariables,
+  gestureAxis,
+  lightingFor,
   positionFromKey,
   positionFromPointer,
+  tiltFromPointer,
 } from "./design.ts";
 import { GroupController } from "./group.ts";
 import {
   errorNotice,
+  languageCode,
   type MessageKey,
   noticeText,
   type Params,
@@ -26,6 +31,7 @@ import {
   designModeFor,
   entityFor,
   type HomeAssistant,
+  type Preset,
   parseConfig,
   type RowSettings,
   sharedTiltVisual,
@@ -40,6 +46,7 @@ import {
   quietResult,
   routineProgress,
 } from "./presentation.ts";
+import { runPreset } from "./presets.ts";
 import {
   type ProgressStatus,
   progressLabels,
@@ -59,6 +66,7 @@ interface View {
   expanded: boolean;
   inputRevision: number;
   detailsOpen?: boolean;
+  presetNotice?: MessageKey;
 }
 const sliderKeys = new Set([
   "ArrowLeft",
@@ -87,6 +95,8 @@ export class AdvancedCoverBlindCard extends LitElement {
   private menuFocus = false;
   private topLayerMenu: HTMLElement | undefined;
   private sizeObserver: ResizeObserver | undefined;
+  private presetToken = 0;
+  private activePreset: View | undefined;
   private pointer:
     | {
         id: number;
@@ -94,6 +104,7 @@ export class AdvancedCoverBlindCard extends LitElement {
         view: View;
         revision: number;
         input: HTMLInputElement;
+        graphic?: { x: number; y: number; locked: boolean };
       }
     | undefined;
   private allViews() {
@@ -174,6 +185,7 @@ export class AdvancedCoverBlindCard extends LitElement {
   set hass(hass: HomeAssistant) {
     const active = this.allViews().filter((view) => view.controller.draft);
     this._hass = hass;
+    if (!hass.connected) this.cancelPreset();
     for (const view of this.leaves())
       (view.controller as CoverController).setHass(hass);
     for (const view of this.views)
@@ -269,13 +281,16 @@ export class AdvancedCoverBlindCard extends LitElement {
       : [view, ...(view.parent ? [view.parent] : [])];
   }
   private prepare(view: View) {
+    this.cancelPreset();
     for (const other of this.related(view))
       if (other !== view) this.cancelView(other);
   }
   private cancelRelated(view: View) {
+    this.cancelPreset();
     for (const other of this.related(view)) this.cancelView(other);
   }
   private cancelInteraction = () => {
+    this.cancelPreset();
     this.closeMenu();
     const focused = this.shadowRoot?.activeElement as HTMLInputElement | null;
     const focusedId = focused?.id;
@@ -305,6 +320,7 @@ export class AdvancedCoverBlindCard extends LitElement {
     if (document.hidden) this.cancelInteraction();
   };
   private newPointerSequence = () => {
+    this.cancelPreset();
     if (this.pointer) this.endCancelledPointer();
   };
   private checkPointerButtons = (event: PointerEvent) => {
@@ -341,9 +357,10 @@ export class AdvancedCoverBlindCard extends LitElement {
   protected render() {
     if (!this.config)
       return html`<ha-card><p role="status">${this.t("configure")}</p></ha-card>`;
+    const columns = this.config.columns ?? 1;
     return keyed(
       this.generation,
-      html`<ha-card lang=${this.hass?.language?.toLowerCase().split(/[-_]/)[0] === "cs" ? "cs" : "en"}>${this.views.map((view) => this.row(view))}</ha-card>${this.menuView ? keyed(`${this.menuView.id}-${this.menuView.controller.revision}`, this.actionMenu(this.menuView)) : nothing}`,
+      html`<ha-card class=${columns > 1 ? "card-grid" : nothing} style=${columns > 1 ? `--column-width:calc((100% - ${12 * (columns - 1)}px) / ${columns})` : nothing} lang=${languageCode(this.hass?.language)}>${this.views.map((view) => this.row(view))}</ha-card>${this.menuView ? keyed(`${this.menuView.id}-${this.menuView.controller.revision}`, this.actionMenu(this.menuView)) : nothing}`,
     );
   }
   private row(view: View): ReturnType<typeof keyed> {
@@ -407,6 +424,7 @@ export class AdvancedCoverBlindCard extends LitElement {
           : html`<div class="buttons">${view.settings.showButtons ? this.button(view, "open", this.t("open"), "↑") : nothing}
         ${this.stopButton(view)}${view.settings.showButtons ? this.button(view, "close", this.t("close"), "↓") : nothing}${design ? expand : nothing}</div>`
       }
+      ${this.presetButtons(view)}
       ${design ? details : nothing}
       ${controller.pending && !inline ? html`<p class="pending" role="status">${this.t("sending")}</p>` : nothing}
       ${controller.error ? html`<p class="error" role="alert">${controller.errorText(this.hass?.language)}</p>` : nothing}
@@ -416,6 +434,108 @@ export class AdvancedCoverBlindCard extends LitElement {
       ${group && view.expandable ? html`<div class="members" id=${`${view.id}-members`}>${view.expanded ? view.members.map((member) => this.row(member)) : nothing}</div>` : nothing}
     </section>`,
     );
+  }
+  private cancelPreset() {
+    this.presetToken++;
+    if (this.activePreset) {
+      this.activePreset.presetNotice = undefined;
+      this.activePreset = undefined;
+      this.requestUpdate();
+    }
+  }
+  private presetReason(view: View, preset: Preset, axis: Axis) {
+    if (!this.axesFor(view).includes(axis)) return this.t("tiltDisabled");
+    const reason = view.controller.reason(axis, this.hass?.language);
+    if (reason) return reason;
+    if (preset.position !== undefined && preset.tilt !== undefined) {
+      for (const member of view.members) {
+        const reason = member.controller.reason(axis, this.hass?.language);
+        if (reason) return reason;
+      }
+    }
+    return null;
+  }
+  private presetButtons(view: View) {
+    if (!view.settings.presets?.length) return nothing;
+    const generation = this.generation;
+    const revision = view.controller.revision;
+    return html`<div class="presets" role="group" aria-label=${this.t("presets")}>
+      ${view.settings.presets.map((preset) => {
+        const reason =
+          (preset.position === undefined
+            ? null
+            : this.presetReason(view, preset, "position")) ??
+          (preset.tilt === undefined
+            ? null
+            : this.presetReason(view, preset, "tilt"));
+        const targets = [
+          preset.position === undefined
+            ? ""
+            : `${this.t("position")}: ${preset.position}%`,
+          preset.tilt === undefined ? "" : `${this.t("tilt")}: ${preset.tilt}%`,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return html`<button type="button" class="preset" title=${reason ?? targets} aria-label=${`${preset.name} · ${targets}`} ?disabled=${!!reason || this.activePreset === view} @click=${(
+          event: MouseEvent,
+        ) => {
+          if (this.current(view, generation, revision, event))
+            void this.applyPreset(view, preset);
+        }}>${preset.name}</button>`;
+      })}
+    </div>${view.presetNotice ? html`<p class="preset-notice" role="status">${this.t(view.presetNotice)}</p>` : nothing}`;
+  }
+  private async applyPreset(view: View, preset: Preset) {
+    this.prepare(view);
+    this.activePreset = view;
+    view.presetNotice = undefined;
+    const token = this.presetToken;
+    const active = () =>
+      token === this.presetToken &&
+      this.isConnected &&
+      !!this.hass?.connected &&
+      !document.hidden &&
+      (!view.parent || view.parent.expanded);
+    this.requestUpdate();
+    const result = await runPreset(preset, {
+      active,
+      allowed: (axis) => this.presetReason(view, preset, axis) === null,
+      send: (axis, target) => view.controller.perform(axis, target),
+      positionReady: (target) =>
+        active() &&
+        (view.members.length ? view.members : [view]).every((member) => {
+          const controller = member.controller as CoverController;
+          const entity = entityFor(controller.snapshot);
+          const value = controller.reported("position");
+          return (
+            !!entity &&
+            ["open", "closed"].includes(entity.state) &&
+            value !== null &&
+            Math.abs(value - target) <= 2
+          );
+        }),
+      waiting: () => {
+        if (active()) {
+          view.presetNotice = "presetWaiting";
+          this.requestUpdate();
+        }
+      },
+      pause: () => new Promise((resolve) => setTimeout(resolve, 250)),
+      now: () => performance.now(),
+    });
+    if (token !== this.presetToken) return;
+    this.activePreset = undefined;
+    view.presetNotice =
+      result === "success"
+        ? undefined
+        : result === "timeout"
+          ? "presetTimeout"
+          : result === "cancelled"
+            ? "cancelled"
+            : result === "blocked"
+              ? "presetBlocked"
+              : "presetFailed";
+    this.requestUpdate();
   }
   private expandButton(view: View) {
     const generation = this.generation,
@@ -621,7 +741,7 @@ export class AdvancedCoverBlindCard extends LitElement {
   }
   private actionMenu(view: View) {
     return html`<div id="action-menu" class="action-menu" role="menu" tabindex="-1"
-      lang=${this.hass?.language?.toLowerCase().split(/[-_]/)[0] === "cs" ? "cs" : "en"}
+      lang=${languageCode(this.hass?.language)}
       popover=${typeof HTMLElement.prototype.showPopover === "function" ? "manual" : nothing}
       aria-label=${`${this.t("moreActions")} — ${this.nameFor(view)}`}
       @focusout=${(event: FocusEvent) => {
@@ -880,18 +1000,22 @@ export class AdvancedCoverBlindCard extends LitElement {
     ).target;
     const previewing =
       positionPreview !== undefined || tiltPreview !== undefined;
-    return html`<div class="design-pane" data-design-mode=${mode} data-design-preview=${String(previewing)} data-position=${shownPosition ?? "unknown"} data-tilt=${shownTilt ?? "unknown"} aria-hidden="true" title=${this.nameFor(member)}>
+    const style = member.settings.design;
+    const light = lightingFor(style, this.hass);
+    const lightLabel = light.mode === "day" ? this.t("day") : this.t("night");
+    return html`<div class="design-pane" style=${`${designVariables(style)};--light-level:${light.level}`} data-light=${light.mode} data-design-animate=${String(style?.animate !== false && !previewing)} data-design-mode=${mode} data-design-preview=${String(previewing)} data-position=${shownPosition ?? "unknown"} data-tilt=${shownTilt ?? "unknown"} aria-hidden="true" title=${this.nameFor(member)}>
       <div class="design-glass"></div>
       <div class="design-sash"></div>
       ${
         geometry.closed !== null
-          ? html`<div class="design-curtain" style=${`--closed:${geometry.closed}%;--slat-depth:${geometry.slatDepth ?? 8}px`} data-tilt-unknown=${String(showTilt && shownTilt === null)}></div>
+          ? html`<div class="design-curtain" style=${`--closed:${geometry.closed}%;--acbc-slat-depth:${geometry.slatDepth ?? 8}px`} data-tilt-unknown=${String(showTilt && shownTilt === null)}></div>
         <div class="design-bottom-rail" style=${`--closed:${geometry.closed}%`}></div>`
           : html`<div class="design-unknown"><span>?</span></div>`
       }
       ${positionPreview !== undefined && actual !== null && actual !== positionPreview ? html`<div class="design-reported-line" style=${`--closed:${100 - actual}%`}></div>` : nothing}
       ${target !== undefined && positionPreview === undefined && target !== actual ? html`<div class="design-target-line" style=${`--closed:${100 - target}%`}></div>` : nothing}
       <div class="design-headrail"></div>
+      ${light.mode === "day" || light.mode === "night" ? html`<span class="design-light" title=${light.lux === undefined ? lightLabel : `${lightLabel} · ${light.lux} lx`}>${light.mode === "day" ? "☀" : "☾"}</span>` : nothing}
     </div>`;
   }
   private slider(view: View, axis: Axis, label: string) {
@@ -1010,25 +1134,55 @@ export class AdvancedCoverBlindCard extends LitElement {
     ]
       .filter(Boolean)
       .join(" ");
-    const graphicPointer = (event: PointerEvent) => {
+    const tiltGesture =
+      designPosition &&
+      view.settings.design?.tiltGesture !== false &&
+      view.members.every(
+        (member) => member.settings.design?.tiltGesture !== false,
+      ) &&
+      this.axesFor(view).includes("tilt") &&
+      !controller.reason("tilt");
+    const graphicPointer = (event: PointerEvent, final = false) => {
       const input = event.currentTarget as HTMLInputElement;
+      const pointer = this.pointer;
       if (
         !current(event) ||
-        this.pointer?.id !== event.pointerId ||
-        this.pointer.input !== input ||
-        controller.draft?.mode !== "pointer"
+        pointer?.id !== event.pointerId ||
+        pointer.input !== input ||
+        !pointer.graphic
       )
         return;
+      if (!pointer.graphic.locked) {
+        const selected = gestureAxis(
+          event.clientX - pointer.graphic.x,
+          event.clientY - pointer.graphic.y,
+          tiltGesture,
+          final,
+        );
+        if (!selected) return;
+        if (selected === "ignore" || !controller.begin(selected, "pointer")) {
+          this.endCancelledPointer();
+          return;
+        }
+        pointer.axis = selected;
+        pointer.graphic.locked = true;
+      }
+      if (controller.draft?.mode !== "pointer") return;
       const rect = input.getBoundingClientRect();
-      const target = positionFromPointer(
-        event.clientY,
-        rect.top,
-        rect.height,
-        step,
-      );
+      const target =
+        pointer.axis === "tilt"
+          ? tiltFromPointer(
+              event.clientX,
+              rect.left,
+              rect.width,
+              view.settings.tiltStep,
+              getComputedStyle(input.parentElement ?? input).direction ===
+                "rtl",
+            )
+          : positionFromPointer(event.clientY, rect.top, rect.height, step);
       if (target !== null) {
-        input.value = String(target);
-        controller.input(axis, target);
+        if (pointer.axis === "position") input.value = String(target);
+        controller.input(pointer.axis, target);
       }
     };
     const input = html`<input id=${id} type="range" min="0" max="100" step=${step} class=${inputClass || nothing}
@@ -1040,17 +1194,31 @@ export class AdvancedCoverBlindCard extends LitElement {
         @pointerdown=${(event: PointerEvent) => {
           if (!current(event) || event.button !== 0 || !event.isPrimary) return;
           this.prepare(view);
+          if (designPosition) {
+            if (controller.reason(axis)) return;
+            const input = event.currentTarget as HTMLInputElement;
+            this.pointer = {
+              axis,
+              id: event.pointerId,
+              view,
+              revision,
+              input,
+              graphic: { x: event.clientX, y: event.clientY, locked: false },
+            };
+            try {
+              event.preventDefault();
+              input.focus({ preventScroll: true });
+              input.setPointerCapture(event.pointerId);
+            } catch {
+              this.cancelInteraction();
+            }
+            return;
+          }
           if (controller.begin(axis, "pointer")) {
             const input = event.currentTarget as HTMLInputElement;
             this.pointer = { axis, id: event.pointerId, view, revision, input };
             try {
               input.setPointerCapture(event.pointerId);
-              if (designPosition) {
-                event.preventDefault();
-                input.focus({ preventScroll: true });
-                graphicPointer(event);
-                return;
-              }
               // A tap on the current seed emits no native input/change.
               // Compare the report, not begin()'s zero seed for mixed groups.
               const initial = controller.reported(axis);
@@ -1068,13 +1236,13 @@ export class AdvancedCoverBlindCard extends LitElement {
               }
             : nothing
         }
-        @pointerup=${designPosition ? (event: PointerEvent) => graphicPointer(event) : nothing}
+        @pointerup=${designPosition ? (event: PointerEvent) => graphicPointer(event, true) : nothing}
         @lostpointercapture=${(event: PointerEvent) => {
           if (current(event) && this.pointer?.id === event.pointerId)
             this.cancelInteraction();
         }}
         @input=${(event: Event) => {
-          if (current(event)) {
+          if (current(event) && !(designPosition && this.pointer?.graphic)) {
             if (unchangedSeed(event.currentTarget as HTMLInputElement)) return;
             this.prepare(view);
             controller.input(
@@ -1084,7 +1252,7 @@ export class AdvancedCoverBlindCard extends LitElement {
           }
         }}
         @change=${(event: Event) => {
-          if (current(event)) {
+          if (current(event) && !(designPosition && this.pointer?.graphic)) {
             if (unchangedSeed(event.currentTarget as HTMLInputElement)) return;
             this.prepare(view);
             void controller.change(
@@ -1135,7 +1303,9 @@ export class AdvancedCoverBlindCard extends LitElement {
                 // Home/End still explicitly select the exact endpoint target.
                 controller.input(axis, event.key === "Home" ? 0 : 100);
               } else if (initial !== null && initial % step !== 0) {
-                const rtl = getComputedStyle(input).direction === "rtl";
+                const rtl =
+                  getComputedStyle(input.parentElement ?? input).direction ===
+                  "rtl";
                 const increasing =
                   event.key === "ArrowUp" ||
                   event.key === "PageUp" ||
@@ -1168,11 +1338,11 @@ export class AdvancedCoverBlindCard extends LitElement {
           ${revealValues ? html`<output for=${id} aria-live="off">${group ? this.report(view, axis, true) : this.graphicalReport(view, axis) === null ? this.t("unknown") : `${this.graphicalReport(view, axis)}%`}</output>` : nothing}
           ${bar.target !== undefined ? html`<span class="design-preview-value">→ ${bar.target}%</span>` : nothing}
         </div>
-        <div class="design-interaction" data-axis="position" data-disabled=${String(reason !== null)} data-tone=${bar.tone} title=${reason ?? this.t("designPosition")}>
+        <div class="design-interaction" data-axis="position" data-disabled=${String(reason !== null)} data-tone=${bar.tone} style=${designVariables(view.settings.design)} title=${reason ?? this.t(tiltGesture ? "designGesture" : "designPosition")}>
           <div class="design-gallery">${windows.map((member) => this.designWindow(view, member))}</div>
           ${input}
         </div>
-        ${view.members.length ? html`<div class="design-member-labels" aria-hidden="true">${windows.map((member) => html`<div>${member.settings.showName ? html`<span>${this.nameFor(member)}</span>` : nothing}${this.showValues(member, "position") ? html`<strong>${this.graphicalReport(member, "position") === null ? "?" : `${this.graphicalReport(member, "position")}%`}</strong>` : nothing}</div>`)}</div>` : nothing}
+        ${view.members.length ? html`<div class="design-member-labels" style=${designVariables(view.settings.design)} aria-hidden="true">${windows.map((member) => html`<div>${member.settings.showName ? html`<span>${this.nameFor(member)}</span>` : nothing}${this.showValues(member, "position") ? html`<strong>${this.graphicalReport(member, "position") === null ? "?" : `${this.graphicalReport(member, "position")}%`}</strong>` : nothing}</div>`)}</div>` : nothing}
       </section>`;
     }
     const targetPosition =
@@ -1435,6 +1605,9 @@ export class AdvancedCoverBlindCard extends LitElement {
     :host { display: block; container: blind-card / inline-size; }
     ha-card { display: block; padding: 0; color: var(--primary-text-color, #212121);
       background: transparent; border: 0; box-shadow: none; }
+    ha-card.card-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,max(220px,var(--column-width))),1fr)); gap:12px; align-items:start; }
+    ha-card.card-grid > .row + .row, ha-card.card-grid > .row.inline + .row.inline { margin-top:0; }
+    ha-card.card-grid .row { container:blind-card / inline-size; }
     .row { min-width: 0; padding: 12px; border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #ddd));
       border-radius: var(--ha-card-border-radius, 16px); background: var(--ha-card-background, var(--card-background-color, #fff)); }
     ha-card > .row + .row { margin-top: 12px; }
@@ -1592,23 +1765,33 @@ export class AdvancedCoverBlindCard extends LitElement {
       .inline-grid .inline-actions { gap:4px; }
       .inline-grid .inline-arrows { display:grid; height:auto; gap:4px; }
     }
+    .presets { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    button.preset { flex:0 1 auto; min-height:44px; border:1px solid var(--divider-color,#aaa); border-radius:20px; padding:6px 12px; font-size:12px; }
+    .preset-notice { font-size:12px; color:var(--secondary-text-color,#666); margin:6px 0 0; }
     .design-controls { display:grid; gap:8px; }
     .design-controls > .slider { display:flex; grid-row:auto; }
     .design-position { display:grid; gap:6px; min-width:0; }
     .design-position-label { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--secondary-text-color,#666); }
     .design-position-label output { margin-inline-start:auto; color:var(--primary-text-color,#212121); font-size:15px; }
     .design-preview-value { font-weight:600; color:var(--primary-color,#03a9f4); font-variant-numeric:tabular-nums; }
-    .design-interaction { position:relative; border-radius:12px; min-width:0; isolation:isolate; }
+    .design-interaction { position:relative; border-radius:var(--design-radius,12px); max-width:var(--design-width,100%); width:100%; justify-self:center; min-width:0; isolation:isolate; }
     .design-interaction:focus-within { outline:2px solid var(--primary-color,#03a9f4); outline-offset:3px; }
-    .design-gallery { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; height:240px; height:clamp(170px,64cqi,300px); }
-    .design-pane { position:relative; min-width:0; box-sizing:border-box; overflow:hidden; isolation:isolate; border:6px solid color-mix(in srgb,var(--primary-text-color,#212121) 23%,var(--card-background-color,#fff));
+    .design-gallery { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; height:var(--design-height,240px); height:var(--design-height,clamp(170px,64cqi,300px)); }
+    .design-pane { position:relative; min-width:0; box-sizing:border-box; overflow:hidden; isolation:isolate; border:6px solid var(--frame-color,color-mix(in srgb,var(--primary-text-color,#212121) 23%,var(--card-background-color,#fff)));
       border-radius:8px; background:#bdd4de; box-shadow:inset 0 0 0 1px #42535b,0 2px 6px #0002; }
-    .design-glass { position:absolute; inset:0; background:linear-gradient(148deg,#98b9ce 0%,#dcebf1 48%,#b5d3dd 49%,#e0e8ec 100%); }
+    .design-glass { position:absolute; inset:0; background:linear-gradient(148deg,color-mix(in srgb,var(--glass-color,#bdd4de) 75%,#6598b5),var(--glass-color,#dcebf1) 48%,color-mix(in srgb,var(--glass-color,#bdd4de) 88%,#7593aa) 49%,var(--glass-color,#e0e8ec)); }
+    [data-light="night"] .design-glass { background:linear-gradient(148deg,#13232f,color-mix(in srgb,var(--glass-color,#bdd4de) 18%,#13232f)); }
+    [data-light="day"] .design-glass::after { content:""; position:absolute; inset:0; background:radial-gradient(ellipse at 82% 8%,#fff5b9,transparent 65%); opacity:calc(.35 * var(--light-level)); }
+    .design-light { position:absolute; top:10px; right:5px; background:#172a36b0; color:white; border-radius:50%; width:22px; height:22px; display:grid; place-items:center; font-size:14px; }
+    .design-pane { border-radius:var(--design-radius,12px); }
+    [data-design-animate="true"] .design-curtain { transition:height .24s ease-out,--acbc-slat-depth .24s ease-out; }
+    [data-design-animate="true"] .design-bottom-rail { transition:top .24s ease-out; }
+    @media (prefers-reduced-motion:reduce) { .design-curtain,.design-bottom-rail { transition:none !important; } }
     .design-glass::before { content:""; position:absolute; inset:0; background:linear-gradient(120deg,transparent 25%,#fff5 26%,#fff5 32%,transparent 33%,transparent 39%,#fff3 40%,#fff3 43%,transparent 44%); }
     .design-sash { position:absolute; inset:0; box-shadow:inset 0 0 0 2px #53656c55; background:linear-gradient(90deg,transparent calc(50% - 1px),#758e9b55 calc(50% - 1px),#758e9b55 calc(50% + 1px),transparent calc(50% + 1px)); }
     .design-curtain { position:absolute; inset:0 0 auto; height:var(--closed); box-shadow:0 4px 8px #0003; overflow:hidden; }
-    [data-design-mode="cover"] .design-curtain { background:repeating-linear-gradient(to bottom,#aeb8bf 0px,#d8dfe3 2px,#c3ccd2 10px,#7b8995 12px,#929ea7 13px); }
-    [data-design-mode="blind"] .design-curtain { background:repeating-linear-gradient(to bottom,#53636e 0px,#aebcc6 1px,#e6ecf0 2px,#8d9da9 var(--slat-depth),transparent var(--slat-depth),transparent 16px); box-shadow:none; }
+    [data-design-mode="cover"] .design-curtain { background:repeating-linear-gradient(to bottom,color-mix(in srgb,var(--shutter-color,#aeb8bf) 90%,#000) 0px,color-mix(in srgb,var(--shutter-color,#d8dfe3) 80%,#fff) 2px,var(--shutter-color,#c3ccd2) 10px,color-mix(in srgb,var(--shutter-color,#7b8995) 70%,#000) 12px,var(--shutter-color,#929ea7) 13px); }
+    [data-design-mode="blind"] .design-curtain { background:repeating-linear-gradient(to bottom,color-mix(in srgb,var(--shutter-color,#53636e) 65%,#000) 0px,var(--shutter-color,#aebcc6) 1px,color-mix(in srgb,var(--shutter-color,#e6ecf0) 85%,#fff) 2px,var(--shutter-color,#8d9da9) var(--acbc-slat-depth),transparent var(--acbc-slat-depth),transparent 16px); box-shadow:none; }
     [data-design-mode="blind"] .design-curtain::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent 10%,#58697699 10%,#58697699 calc(10% + 1px),transparent calc(10% + 1px),transparent 89%,#58697699 89%,#58697699 calc(89% + 1px),transparent calc(89% + 1px)); }
     .design-curtain[data-tilt-unknown="true"] { background:repeating-linear-gradient(135deg,#aebcc6 0 4px,#8797a2 4px 6px,#cad6de 6px 12px); }
     .design-headrail { position:absolute; inset:0 0 auto; height:12px; background:linear-gradient(#e4e9ec,#8d9ba4); box-shadow:0 2px 3px #0004; }
@@ -1619,7 +1802,7 @@ export class AdvancedCoverBlindCard extends LitElement {
     .design-unknown { position:absolute; inset:0; display:grid; place-items:center; background:repeating-linear-gradient(135deg,#526b794d 0 6px,#c4d2d84d 6px 12px); color:#243b49; font-weight:700; font-size:24px; }
     .design-position .design-position-input { position:absolute; inset:0; z-index:5; box-sizing:border-box; width:100%; height:100%; min-height:0; margin:0; opacity:0; writing-mode:vertical-lr; direction:rtl; touch-action:none; cursor:ns-resize; }
     .design-interaction[data-disabled="true"] .design-position-input { cursor:default; }
-    .design-member-labels { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; font-size:11px; color:var(--secondary-text-color,#666); text-align:center; }
+    .design-member-labels { max-width:var(--design-width,100%); width:100%; justify-self:center; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; font-size:11px; color:var(--secondary-text-color,#666); text-align:center; }
     .design-member-labels > div { min-width:0; display:grid; gap:2px; overflow-wrap:anywhere; }
     .design-member-labels strong { color:var(--primary-text-color,#212121); font-size:12px; font-variant-numeric:tabular-nums; }
     .design .buttons { margin-top:10px; }
@@ -1633,5 +1816,17 @@ export class AdvancedCoverBlindCard extends LitElement {
 }
 
 if (!customElements.get("advanced-cover-blind-card")) {
+  // Register once in the document so slat thickness can interpolate in shadow DOM.
+  // Browsers without registered custom properties still display the exact report.
+  try {
+    globalThis.CSS?.registerProperty?.({
+      name: "--acbc-slat-depth",
+      syntax: "<length>",
+      inherits: false,
+      initialValue: "8px",
+    });
+  } catch {
+    // The property may already be registered by another resource version.
+  }
   customElements.define("advanced-cover-blind-card", AdvancedCoverBlindCard);
 }

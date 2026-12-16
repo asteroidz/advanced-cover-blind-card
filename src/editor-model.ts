@@ -2,6 +2,7 @@ import { errorNotice, MessageError, type Notice } from "./localize.ts";
 import { parseConfig } from "./model.ts";
 
 export type EditorField =
+  | "columns"
   | "layout"
   | "show_buttons"
   | "show_name"
@@ -14,7 +15,20 @@ export type EditorField =
   | "invert"
   | "min_angle"
   | "max_angle";
+export type DesignField =
+  | "height"
+  | "width"
+  | "border_radius"
+  | "shutter_color"
+  | "frame_color"
+  | "glass_color"
+  | "light_mode"
+  | "light_entity"
+  | "light_max"
+  | "animate"
+  | "tilt_gesture";
 const globalFields = new Set([
+  "columns",
   "layout",
   "show_buttons",
   "show_name",
@@ -60,6 +74,28 @@ export class ConfigDraft {
     return String(
       (globalFields.has(field) ? this.raw[field] : visual?.[field]) ?? "",
     );
+  }
+  designValue(field: DesignField): string {
+    return String(
+      (this.raw.design as Record<string, unknown> | undefined)?.[field] ?? "",
+    );
+  }
+  updateDesign(
+    field: DesignField,
+    value: string,
+  ): Record<string, unknown> | undefined {
+    if (!this.editable) return;
+    const style = { ...((this.raw.design ?? {}) as Record<string, unknown>) };
+    if (value === "") delete style[field];
+    else if (["height", "width", "border_radius", "light_max"].includes(field))
+      style[field] = Number(value);
+    else if (field === "animate" || field === "tilt_gesture")
+      style[field] =
+        value === "true" ? true : value === "false" ? false : value;
+    else style[field] = value;
+    if (Object.keys(style).length) this.raw.design = style;
+    else delete this.raw.design;
+    return this.commit();
   }
   designEntities() {
     if (!this.editable) return [];
@@ -128,7 +164,11 @@ export class ConfigDraft {
         ? this.raw
         : (this.raw.tilt_visual as Record<string, unknown>);
       if (value === "") delete target[field];
-      else if (field === "position_step" || field === "tilt_step")
+      else if (
+        field === "position_step" ||
+        field === "tilt_step" ||
+        field === "columns"
+      )
         target[field] = Number(value);
       else if (field === "mode" || field === "layout") target[field] = value;
       else

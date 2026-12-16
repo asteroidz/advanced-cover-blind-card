@@ -34,6 +34,24 @@ export const defaultTiltVisual: TiltVisual = Object.freeze({
   maxAngle: 0,
   invert: false,
 });
+export interface DesignStyle {
+  height?: number;
+  width?: number;
+  borderRadius?: number;
+  shutterColor?: string;
+  frameColor?: string;
+  glassColor?: string;
+  lightMode?: "auto" | "day" | "night" | "off";
+  lightEntity?: string;
+  lightMax?: number;
+  animate?: boolean;
+  tiltGesture?: boolean;
+}
+export interface Preset {
+  readonly name: string;
+  readonly position?: number;
+  readonly tilt?: number;
+}
 export type DesignMode = "cover" | "blind";
 export interface RowSettings {
   readonly layout: "detailed" | "inline" | "design";
@@ -45,6 +63,8 @@ export interface RowSettings {
   readonly positionStep: number;
   readonly tiltStep: number;
   readonly tiltVisual: TiltVisual;
+  readonly design?: Readonly<DesignStyle>;
+  readonly presets?: readonly Preset[];
 }
 export const sliderSteps = Object.freeze([1, 2, 4, 5, 10, 20, 25, 50, 100]);
 // Only target selection uses this grid; HA readings and service payloads do not.
@@ -80,6 +100,7 @@ export interface GroupRow extends RowSettings {
 export type RowConfig = SingleRow | GroupRow;
 export interface CardConfig extends RowSettings {
   readonly rows: readonly RowConfig[];
+  readonly columns?: number;
 }
 
 export type Axis = "position" | "tilt";
@@ -118,13 +139,110 @@ const optionKeys = [
   ...Object.keys(booleanOptions),
   ...Object.keys(stepOptions),
   "tilt_visual",
+  "design",
   "layout",
 ];
 type ExplicitSettings = {
-  -readonly [K in Exclude<keyof RowSettings, "tiltVisual">]?: RowSettings[K];
+  -readonly [K in Exclude<
+    keyof RowSettings,
+    "tiltVisual" | "presets" | "design"
+  >]?: RowSettings[K];
 } & {
+  design?: DesignStyle;
   tiltVisual: { -readonly [K in keyof TiltVisual]?: TiltVisual[K] };
 };
+function designFor(
+  raw: unknown,
+  inherited: DesignStyle | undefined,
+  path: string,
+) {
+  if (raw === undefined) return inherited;
+  if (!isRecord(raw)) throw new MessageError("object", { path });
+  const result = { ...inherited };
+  const numbers = {
+    height: ["height", 120, 600],
+    width: ["width", 100, 800],
+    border_radius: ["borderRadius", 0, 40],
+    light_max: ["lightMax", 1, 200000],
+  } as const;
+  const colors = {
+    shutter_color: "shutterColor",
+    frame_color: "frameColor",
+    glass_color: "glassColor",
+  } as const;
+  const flags = { animate: "animate", tilt_gesture: "tiltGesture" } as const;
+  for (const [key, val] of Object.entries(raw)) {
+    const field = `${path}.${key}`;
+    if (Object.hasOwn(numbers, key)) {
+      const [prop, min, max] = numbers[key as keyof typeof numbers];
+      if (
+        typeof val !== "number" ||
+        !Number.isInteger(val) ||
+        val < min ||
+        val > max
+      )
+        throw new MessageError("designNumber", { path: field, min, max });
+      result[prop] = val;
+    } else if (Object.hasOwn(colors, key)) {
+      if (
+        typeof val !== "string" ||
+        !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(val)
+      )
+        throw new MessageError("designColor", { path: field });
+      result[colors[key as keyof typeof colors]] = val;
+    } else if (Object.hasOwn(flags, key)) {
+      if (typeof val !== "boolean")
+        throw new MessageError("boolean", { path: field });
+      result[flags[key as keyof typeof flags]] = val;
+    } else if (key === "light_mode") {
+      if (val !== "auto" && val !== "day" && val !== "night" && val !== "off")
+        throw new MessageError("designLight", { path: field });
+      result.lightMode = val;
+    } else if (key === "light_entity") {
+      if (typeof val !== "string" || !/^(sun|sensor)\.[a-z0-9_]+$/.test(val))
+        throw new MessageError("designLightEntity", { path: field });
+      result.lightEntity = val;
+    } else throw new MessageError("option", { path, key });
+  }
+  return Object.freeze(result);
+}
+function presetsFor(raw: unknown, path: string) {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw) || raw.length > 12)
+    throw new MessageError("presetInvalid", { path });
+  const names = new Set<string>();
+  const presets: Preset[] = raw.map((entry, i) => {
+    const row = `${path}[${i}]`;
+    if (
+      !isRecord(entry) ||
+      typeof entry.name !== "string" ||
+      !entry.name.trim() ||
+      names.has(entry.name.trim()) ||
+      (entry.position === undefined && entry.tilt === undefined)
+    )
+      throw new MessageError("presetInvalid", { path: row });
+    const value: { name: string; position?: number; tilt?: number } = {
+      name: entry.name.trim(),
+    };
+    names.add(value.name);
+    for (const [key, val] of Object.entries(entry)) {
+      if (key === "name") continue;
+      if (key !== "position" && key !== "tilt")
+        throw new MessageError("option", { path: row, key });
+      if (
+        typeof val !== "number" ||
+        !Number.isInteger(val) ||
+        val < 0 ||
+        val > 100
+      )
+        throw new MessageError("presetInvalid", { path: row });
+      value[key] = val;
+    }
+    return Object.freeze(value);
+  });
+  return { presets: Object.freeze(presets) };
+}
+
 function settingsFor(
   value: Record<string, unknown>,
   parent: ExplicitSettings,
@@ -134,6 +252,8 @@ function settingsFor(
     ...parent,
     tiltVisual: { ...parent.tiltVisual },
   };
+  const design = designFor(value.design, parent.design, `${path}.design`);
+  if (design) explicit.design = design;
   if (value.layout !== undefined) {
     if (
       value.layout !== "detailed" &&
@@ -198,6 +318,7 @@ function settingsFor(
   return {
     explicit,
     resolved: Object.freeze({
+      ...(design ? { design } : {}),
       layout: explicit.layout ?? "detailed",
       showButtons: explicit.showButtons ?? true,
       showName: explicit.showName ?? true,
@@ -223,6 +344,7 @@ export function parseConfig(value: unknown): CardConfig {
   const allowed = new Set([
     "type",
     "blinds",
+    "columns",
     ...optionKeys,
     "view_layout",
     "grid_options",
@@ -235,6 +357,14 @@ export function parseConfig(value: unknown): CardConfig {
   }
   if (!Array.isArray(value.blinds) || value.blinds.length === 0)
     throw new MessageError("rows");
+  if (
+    value.columns !== undefined &&
+    (typeof value.columns !== "number" ||
+      !Number.isInteger(value.columns) ||
+      value.columns < 1 ||
+      value.columns > 4)
+  )
+    throw new MessageError("columnsInvalid");
   const root = settingsFor(value, { tiltVisual: {} }, "card");
   const seen = new Set<string>();
   const nameFor = (row: Record<string, unknown>, path: string) => {
@@ -254,6 +384,7 @@ export function parseConfig(value: unknown): CardConfig {
         key !== "entity" &&
         key !== "name" &&
         key !== "design_mode" &&
+        key !== "presets" &&
         !optionKeys.includes(key)
       )
         throw new MessageError("option", { path, key });
@@ -278,6 +409,7 @@ export function parseConfig(value: unknown): CardConfig {
       entity: row.entity,
       ...nameFor(row, path),
       ...settingsFor(row, parent, path).resolved,
+      ...presetsFor(row.presets, `${path}.presets`),
     });
   };
   const rows = value.blinds.map((row: unknown, index: number): RowConfig => {
@@ -291,7 +423,11 @@ export function parseConfig(value: unknown): CardConfig {
         ...coverFor(row, path, root.explicit),
       });
     for (const key of Object.keys(row))
-      if (!["entities", "name", "expandable", ...optionKeys].includes(key))
+      if (
+        !["entities", "name", "expandable", "presets", ...optionKeys].includes(
+          key,
+        )
+      )
         throw new MessageError("option", { path, key });
     if (!Array.isArray(row.entities) || row.entities.length < 2)
       throw new MessageError("members", { path });
@@ -301,6 +437,7 @@ export function parseConfig(value: unknown): CardConfig {
     return Object.freeze({
       kind: "group",
       ...settings.resolved,
+      ...presetsFor(row.presets, `${path}.presets`),
       ...nameFor(row, path),
       expandable: row.expandable !== false,
       members: Object.freeze(
@@ -314,7 +451,13 @@ export function parseConfig(value: unknown): CardConfig {
       ),
     });
   });
-  return Object.freeze({ rows: Object.freeze(rows), ...root.resolved });
+  return Object.freeze({
+    rows: Object.freeze(rows),
+    ...root.resolved,
+    ...(value.columns === undefined
+      ? {}
+      : { columns: value.columns as number }),
+  });
 }
 
 export function supports(snapshot: Snapshot, action: Action): boolean {
