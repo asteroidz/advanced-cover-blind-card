@@ -389,29 +389,7 @@ export class AdvancedCoverBlindCard extends LitElement {
     return keyed(
       `${view.id}-${revision}`,
       html`<section class=${`row${view.parent ? " child" : ""}${inline ? " inline" : ""}`} data-row=${view.id} data-layout=${view.settings.layout} aria-label=${this.nameFor(view)}>
-      ${inline ? html`<div class="inline-grid">${inlineHeading}${sliders}<div class="inline-actions">${view.settings.showButtons ? html`<div class="inline-arrows">${this.button(view, "open", this.t("open"), "↑", false, true)}${this.button(view, "close", this.t("close"), "↓", false, true)}</div>${this.menuButton(view)}` : nothing}${this.stopButton(view)}${expand}</div></div>` : html`<div class="heading">${heading}${expand}</div>`}
-      ${
-        inline && group
-          ? this.axesFor(view).map((axis) => {
-              const known = group.members
-                .map((member) => {
-                  const entity = entityFor(member.snapshot);
-                  return member.hass?.connected &&
-                    entity &&
-                    ["open", "closed", "opening", "closing"].includes(
-                      entity.state,
-                    )
-                    ? member.reported(axis)
-                    : null;
-                })
-                .filter((value): value is number => value !== null);
-              return known.length !== group.members.length ||
-                (known.length > 1 && Math.min(...known) !== Math.max(...known))
-                ? html`<p class="inline-mixed-report">${this.t(axis === "position" ? "position" : "shortTilt")}: ${this.report(view, axis)}</p>`
-                : nothing;
-            })
-          : nothing
-      }
+      ${inline ? html`<div class="inline-grid"><div class="inline-header">${inlineHeading}${this.inlineReadings(view)}</div>${sliders}<div class="inline-actions">${view.settings.showButtons ? html`<div class="inline-arrows">${this.button(view, "open", this.t("open"), "↑", false, true)}${this.button(view, "close", this.t("close"), "↓", false, true)}</div>${this.menuButton(view)}` : nothing}${this.stopButton(view)}${expand}</div></div>` : html`<div class="heading">${heading}${expand}</div>`}
       ${inline ? html`<div id=${`${view.id}-details`} ?hidden=${!view.detailsOpen}>${details}${transport}</div>` : details}
       ${
         inline
@@ -689,6 +667,15 @@ export class AdvancedCoverBlindCard extends LitElement {
     const value = controller.reported(axis);
     return value === null ? this.t("unknown") : `${value}%`;
   }
+  private inlineReadings(view: View) {
+    return html`<div class="inline-readings">${this.axesFor(view)
+      .filter((axis) => this.showValues(view, axis))
+      .map((axis) => {
+        const label = this.t(axis === "position" ? "position" : "shortTilt");
+        const report = this.report(view, axis);
+        return html`<div class="inline-reading" data-reading-axis=${axis}><span>${label}</span><output aria-label=${`${label}: ${report}`} aria-live="off" for=${this.axisId(view, axis)} title=${report}>${this.report(view, axis, true)}</output></div>`;
+      })}</div>`;
+  }
   private visualFor(view: View) {
     return view.controller instanceof GroupController
       ? sharedTiltVisual(
@@ -811,48 +798,21 @@ export class AdvancedCoverBlindCard extends LitElement {
       const requested = controller.requested?.axis === axis;
       const chosen = draft || requested;
       const report = this.report(view, axis);
+      const extra = group && report !== this.report(view, axis, true);
       const parts = [];
       if (chosen)
         parts.push(
           `${this.t("target")}: ${controller.value(axis)}% · ${this.t(draft ? "preview" : "requested")}`,
         );
       if (base) parts.push(base);
-      if (chosen || (group && this.showValues(view, axis)))
-        parts.push(`${this.t("reported")}: ${report}.`);
-      return {
-        axis,
-        reason,
-        base,
-        chosen,
-        text: parts.join(". "),
-        extra:
-          group &&
-          report !== this.report(view, axis, true) &&
-          this.showValues(view, axis),
-      };
+      if (chosen || extra) parts.push(`${this.t("reported")}: ${report}.`);
+      return { axis, base, chosen, text: parts.join(". "), extra };
     });
     const same = details.length > 1 && details[0]?.base === details[1]?.base;
     const visible = (detail: (typeof details)[number]) =>
       detail.chosen || !!detail.extra || (!same && !!detail.base);
     const shared =
       same && !details.some(visible) ? (details[0]?.base ?? "") : "";
-    const instruction = [
-      shared,
-      details.some((detail) => !detail.reason) ? this.t("releaseShort") : "",
-    ]
-      .filter(Boolean)
-      .join(". ");
-    const quiet =
-      view.settings.layout === "inline" &&
-      !controller.draft &&
-      !controller.pending &&
-      details.every(
-        (detail) =>
-          !detail.reason &&
-          !detail.extra &&
-          (!group ||
-            group.members.every((member) => !member.reason(detail.axis))),
-      );
     const mapReason =
       this.axesFor(view).includes("tilt") && !this.visualFor(view)
         ? this.t("differentMaps")
@@ -860,7 +820,7 @@ export class AdvancedCoverBlindCard extends LitElement {
     return html`<div class="control-details">
       ${details.map((detail) => html`<p id=${`${this.axisId(view, detail.axis)}-description`} class=${`description${visible(detail) ? "" : " sr-only"}${detail.chosen ? " draft-values" : ""}`}>${detail.text ? `${this.t(detail.axis === "position" ? "position" : "tilt")}: ${detail.text}` : nothing}</p>`)}
       ${mapReason ? html`<p id=${`${this.axisId(view, "tilt")}-visual`} class="description map-reason">${mapReason}</p>` : nothing}
-      <p id=${`${view.id}-instruction`} class=${`instruction${quiet ? " sr-only" : ""}`}>${instruction}</p>
+      <p id=${`${view.id}-instruction`} class="description">${shared}</p>
     </div>`;
   }
   private slider(view: View, axis: Axis, label: string) {
@@ -1082,7 +1042,7 @@ export class AdvancedCoverBlindCard extends LitElement {
     const reportWidth = bar.target === undefined ? 8 : 2;
     const angleUnknown = axis === "tilt" && (!visual || bar.uncertain);
     return html`<section class="slider" aria-label=${label}>
-      <div class="slider-label"><label for=${id}>${visibleLabel}${group ? html`<span class=${`target-label${inline ? " sr-only" : ""}`}>${this.t("target")}</span>` : nothing}</label>${inline && indicator ? html`<span class="axis-phase" data-code=${visibleStatus?.code ?? (draft ? "preview" : "mixed")} data-tone=${bar.tone} role="status" aria-label=${indicatorText} title=${indicatorText}>${indicator}</span>` : nothing}<div class="slider-values">${revealValues ? html`<output aria-live="off" for=${id} title=${inline ? `${this.t("reported")}: ${report}` : nothing}>${inline ? this.report(view, axis, true) : displayValue}</output>` : nothing}${inline && bar.target !== undefined ? html`<span class="inline-target" aria-label=${`${this.t(draft ? "preview" : "target")}: ${bar.target}%`}>→ ${bar.target}%</span>` : nothing}</div></div>
+      <div class="slider-label"><label class=${inline ? "sr-only" : nothing} for=${id}>${visibleLabel}${group ? html`<span class="target-label">${this.t("target")}</span>` : nothing}</label>${inline && indicator ? html`<span class="axis-phase" data-code=${visibleStatus?.code ?? (draft ? "preview" : "mixed")} data-tone=${bar.tone} role="status" aria-label=${indicatorText} title=${indicatorText}>${indicator}</span>` : nothing}<div class="slider-values">${!inline && revealValues ? html`<output aria-live="off" for=${id}>${displayValue}</output>` : nothing}${inline && bar.target !== undefined ? html`<span class="inline-target" aria-label=${`${this.t(draft ? "preview" : "target")}: ${bar.target}%`}>→ ${bar.target}%</span>` : nothing}</div></div>
       <div class="range-control" data-axis=${axis} data-tone=${bar.tone} data-uncertain=${String(bar.uncertain)} data-angle-unknown=${String(angleUnknown)} data-active=${String(bar.target !== undefined)}>
         <div class="range-track" aria-hidden="true">
           <span class="range-fill" style=${`width:${bar.min}%`}></span>
@@ -1283,7 +1243,7 @@ export class AdvancedCoverBlindCard extends LitElement {
     const group =
       view.controller instanceof GroupController ? view.controller : undefined;
     return html`<button type="button" class=${compact ? "inline-arrow" : nothing} data-action=${compact ? action : nothing} role=${inMenu ? "menuitem" : nothing} aria-label=${this.views.length === 1 && !group && !view.parent ? label : `${this.nameFor(view)} ${label}`}
-      ?disabled=${reason !== null} title=${reason ?? (group ? group.coverage(action, this.hass?.language) : label)} aria-description=${reason ?? (group ? group.coverage(action, this.hass?.language) : "")}
+      ?disabled=${reason !== null} title=${reason ?? (group?.coverage(action, this.hass?.language) || label)} aria-description=${reason ?? (group?.coverage(action, this.hass?.language) || "")}
       @pointerdown=${
         compact
           ? (event: PointerEvent) => {
@@ -1403,28 +1363,31 @@ export class AdvancedCoverBlindCard extends LitElement {
       input { grid-row: 2; }
     }
     @container blind-card (max-width: 315px) { .sliders { grid-template-columns: minmax(0, 1fr); } }
-    .row.inline { padding:5px; }
+    .row.inline { padding:8px; }
     ha-card > .row.inline + .row.inline { margin-top:6px; }
-    .inline-grid { display:grid; grid-template-columns:minmax(80px, 96px) minmax(0, 1fr) auto; gap:6px; align-items:center; }
-    .inline-grid .heading { position:relative; margin:0; gap:0; min-width:0; }
-    .inline-grid .heading-details { position:absolute; inset:0; display:flex; justify-content:flex-end; align-items:center; padding:0; border:0; border-radius:4px; background:transparent; text-align:start; width:calc(100% + 4px); }
+    .inline-grid { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:4px 8px; align-items:center; }
+    .inline-header { grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:8px; align-items:center; min-width:0; }
+    .inline-grid .heading { position:relative; margin:0; gap:8px; min-width:0; padding-inline-end:12px; }
+    .inline-grid .heading-details { position:absolute; inset:0; display:flex; justify-content:flex-end; align-items:center; padding:0; border:0; border-radius:4px; background:transparent; text-align:start; width:100%; }
     .inline-grid .heading-details:hover { background:transparent; }
-    .detail-cue { position:absolute; right:0; width:4px; font-size:12px; color:var(--secondary-text-color, #666); }
+    .detail-cue { position:absolute; inset-inline-end:0; width:8px; font-size:12px; color:var(--secondary-text-color, #666); }
     .compact-status { display:block; font-size:11px; line-height:14px; overflow-wrap:anywhere; }
     .compact-axis { display:block; }
     [hidden] { display:none !important; }
-    .inline-grid .icon { display:none; }
+    .inline-grid .icon { width:32px; height:32px; font-size:20px; }
     .inline-grid h2 { font-size:14px; line-height:18px; }
     .inline-grid .metadata { display:block; }
-    .inline-grid .state { font-size:12px; line-height:16px; }
-    .inline-grid .sliders { min-width:0; gap:0 8px; grid-template-rows:none; grid-auto-rows:auto; }
-    .inline-grid .slider { display:flex; }
-    .inline-mixed-report { color:var(--secondary-text-color, #666); font-size:11px; line-height:16px; overflow-wrap:anywhere; }
-    .inline-grid .slider-label { display:flex; flex-wrap:nowrap; min-height:16px; align-items:center; gap:0 3px; }
-    .inline-grid .slider-label label { font-size:11px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .inline-grid .slider-label:has(.inline-target) label { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    .inline-grid .state { font-size:12px; line-height:16px; overflow-wrap:anywhere; }
+    .inline-readings { display:flex; align-items:center; justify-content:flex-end; gap:12px; min-width:0; text-align:end; }
+    .inline-reading { display:grid; justify-items:end; min-width:0; gap:1px; }
+    .inline-reading > span { color:var(--secondary-text-color, #666); font-size:11px; line-height:14px; overflow-wrap:anywhere; }
+    .inline-reading output { font-size:14px; line-height:18px; font-weight:600; overflow-wrap:anywhere; }
+    .inline-grid .sliders { grid-column:1; grid-row:2; min-width:0; gap:0 8px; grid-template-rows:none; grid-auto-rows:auto; align-items:end; }
+    .inline-grid .slider { display:flex; grid-row:auto; }
+    .inline-grid .inline-actions { grid-column:2; grid-row:2; }
+    .inline-grid .slider-label { display:none; min-height:16px; align-items:center; gap:0 3px; }
+    .inline-grid .sliders:has(.axis-phase, .inline-target) .slider-label { display:flex; }
     .inline-grid .slider-values { gap:2px; margin-inline-start:auto; min-width:0; overflow:hidden; }
-    .inline-grid output { font-size:11px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .inline-target { font-size:11px; line-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
     .axis-phase { font-size:11px; line-height:16px; color:var(--primary-color, #03a9f4); }
     .axis-phase[data-tone="caution"] { color:var(--warning-color, #a56800); }
@@ -1484,10 +1447,12 @@ export class AdvancedCoverBlindCard extends LitElement {
     @container blind-card (max-width:430px) {
       .inline-arrows { display:flex; height:44px; gap:6px; }
       .inline-actions .inline-arrow { height:44px; min-height:44px; }
-      .inline-grid { grid-template-columns:minmax(0,1fr) auto; row-gap:0; }
-      .inline-grid .heading { grid-column:1; grid-row:1; }
-      .inline-grid .inline-actions { grid-column:2; grid-row:1; }
-      .inline-grid .sliders { grid-column:1 / -1; grid-row:2; }
+    }
+    @container blind-card (max-width:315px) {
+      .inline-readings { gap:6px; }
+      .inline-header { gap:4px; }
+      .inline-grid .inline-actions { gap:4px; }
+      .inline-grid .inline-arrows { display:grid; height:auto; gap:4px; }
     }
     .motion-icon { display: inline-block; color: var(--primary-color, #03a9f4); animation: motion-pulse 1s ease-in-out infinite alternate; }
     @keyframes motion-pulse { from { opacity: 0.45; } to { opacity: 1; } }

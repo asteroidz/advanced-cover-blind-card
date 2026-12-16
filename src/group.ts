@@ -211,6 +211,7 @@ export class GroupController extends SliderController {
     const eligible = this.members.filter(
       (member) => !member.reason(action),
     ).length;
+    if (eligible === this.members.length) return "";
     const skipped = this.members
       .filter((member) => member.reason(action))
       .map(

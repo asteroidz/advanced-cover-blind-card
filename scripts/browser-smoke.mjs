@@ -236,7 +236,9 @@ try {
     const row = card.shadowRoot.querySelector('[data-row="row-0"]');
     const input = row.querySelector("#row-0-position");
     return {
-      summary: [...row.querySelectorAll(":scope > .inline-mixed-report")]
+      summary: [
+        ...row.querySelectorAll(":scope > .inline-grid .inline-readings"),
+      ]
         .map((n) => n.textContent)
         .join(" "),
       accessible: input.getAttribute("aria-valuetext"),
@@ -390,7 +392,7 @@ try {
   const state = await run(() => {
     const row = card.shadowRoot.querySelector('[data-row="row-0"]');
     return {
-      text: [...row.querySelectorAll(":scope > .inline-mixed-report")]
+      text: [...row.querySelectorAll(":scope > .inline-grid .compact-status")]
         .map((n) => n.textContent)
         .join(" "),
       calls: calls.length,
@@ -432,7 +434,7 @@ try {
           slider: grid.firstElementChild.getBoundingClientRect().width,
         })),
         tilt: root.querySelectorAll(
-          '[data-axis="tilt"],[data-progress-axis="tilt"]',
+          '[data-axis="tilt"],[data-progress-axis="tilt"],[data-reading-axis="tilt"]',
         ).length,
         text: root.textContent,
       };
@@ -481,6 +483,80 @@ try {
   console.log(
     "PASS mixed group hides shared tilt, enabled member retains tilt",
   );
+  // Both axes' actual percentages appear above all controls; ordinary
+  // groups never show redundant help or eligibility confirmations.
+  await run(async () => {
+    for (const entity of Object.values(hass.states)) {
+      entity.state = "open";
+      entity.attributes.supported_features = 255;
+      entity.attributes.current_position = 100;
+      entity.attributes.current_tilt_position = 50;
+    }
+    card.hass = { ...hass };
+    card.setConfig({
+      type: "custom:advanced-cover-blind-card",
+      layout: "inline",
+      blinds: [
+        {
+          name: "Pair",
+          entities: [{ entity: "cover.one" }, { entity: "cover.two" }],
+        },
+      ],
+    });
+    await card.updateComplete;
+    card.shadowRoot.querySelector(".heading-details").click();
+    await card.updateComplete;
+  });
+  for (const width of [280, 360, 800]) {
+    await command("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await settle();
+    const layout = await run(() => {
+      const row = card.shadowRoot.querySelector('[data-row="row-0"]');
+      const rect = (selector) => {
+        const { x, y, width, height } = row
+          .querySelector(selector)
+          .getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      return {
+        header: rect(".inline-header"),
+        heading: rect(".heading"),
+        readings: rect(".inline-readings"),
+        sliders: rect(".sliders"),
+        actions: rect(".inline-actions"),
+        icon: rect(".icon"),
+        pos: row.querySelector('[data-reading-axis="position"] output')
+          .textContent,
+        tilt: row.querySelector('[data-reading-axis="tilt"] output')
+          .textContent,
+        controls: row.querySelector(".control-details").textContent,
+        outputsBelow: row.querySelectorAll(".sliders output").length,
+        calls: calls.length,
+      };
+    });
+    const { header, heading, readings, sliders, actions, icon } = layout;
+    assert.equal(layout.pos, "100%");
+    assert.equal(layout.tilt, "50%");
+    assert.equal(layout.outputsBelow, 0);
+    assert.ok(icon.width > 0 && icon.height > 0);
+    assert.ok(readings.x >= heading.x + heading.width - 1);
+    assert.ok(sliders.y >= header.y + header.height - 1);
+    assert.ok(actions.y >= header.y + header.height - 1);
+    assert.ok(Math.abs(sliders.x - header.x) < 1);
+    assert.ok(sliders.x + sliders.width <= actions.x + 1);
+    assert.ok(actions.x + actions.width <= header.x + header.width + 1);
+    assert.doesNotMatch(
+      layout.controls,
+      /release to send|Controls 2 of 2|Reported:/i,
+    );
+    assert.equal(layout.calls, 0);
+    console.log(`PASS ${width}px two-line inline headers, quiet healthy group`);
+  }
   await command("Browser.close").catch(() => {});
 } finally {
   socket?.close();

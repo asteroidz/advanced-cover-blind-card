@@ -11,7 +11,7 @@ Fork of [Advanced Blind Card](https://github.com/pekur/advanced-blind-card) by P
 - Optional tilt controls, configurable for the entire card, a group or an individual cover.
 - Full-width position slider for roller shutters without tilt.
 - Open, Close and STOP controls.
-- Detailed and compact inline layouts.
+- Detailed and compact two-line inline layouts.
 - Configurable position and tilt slider steps.
 - Actual position ranges for groups instead of misleading averages.
 - Target progress and feedback for unavailable members, unsupported actions and command failures.
@@ -111,18 +111,12 @@ blinds:
 
 ## Layouts
 
-| Detailed                                             | Inline                                                        |
-| ---------------------------------------------------- | ------------------------------------------------------------- |
-| Position and tilt side by side, with controls below. | Compact horizontal controls that adapt to narrow screens.     |
-| With tilt disabled, position fills the slider area.  | With tilt disabled, position fills the available slider area. |
+| Detailed                                             | Inline                                                                             |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Position and tilt side by side, with controls below. | Name, state and percentages on the first line; sliders and controls on the second. |
+| With tilt disabled, position fills the slider area.  | With tilt disabled, position fills the available slider area.                      |
 
-Both layouts support expandable groups. The inline layout also shows direct up/down and STOP controls and expandable command details.
-
-| Mobile, dark theme                                        | Desktop, light theme                                         |
-| --------------------------------------------------------- | ------------------------------------------------------------ |
-| ![Inline layout on mobile](images/inline-mobile-dark.png) | ![Inline layout on desktop](images/inline-desktop-light.png) |
-
-_Original project screenshots with tilt enabled._
+Both layouts support expandable groups. Inline places the cover icon, name and state on the left of the header and reported position and tilt percentages on the right. Sliders, up/down, STOP and group expansion controls use the full row underneath. Healthy groups no longer display redundant eligibility or slider-release instructions; actual issues and command progress remain visible.
 
 ## Visual editor
 

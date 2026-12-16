@@ -205,6 +205,12 @@ test("mixed group pointer gestures require explicit input and commit one exact t
   assert.equal(group.reported("position"), null);
 });
 
+test("fully eligible groups omit routine coverage text", () => {
+  const { group } = fixture();
+  for (const action of ["position", "tilt", "open", "close", "stop"])
+    assert.equal(group.coverage(action), "");
+});
+
 test("partial eligibility skips unavailable, unsupported and missing-axis members visibly", async () => {
   for (const condition of [
     "unavailable",

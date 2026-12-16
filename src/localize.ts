@@ -7,7 +7,7 @@ const en = {
   detailed: "Detailed",
   inline: "Inline / row",
   layoutHelp:
-    "Inline keeps sliders and STOP in the row. Open / Close are directly available when enabled. Groups expand directly to members.",
+    "Inline shows names, states and reported values above sliders and movement controls. Groups expand directly to members.",
   layoutInvalid: "{path} must be detailed or inline.",
   moreActions: "More actions",
   position: "Position",
@@ -15,7 +15,6 @@ const en = {
   shortTilt: "Tilt",
   up: "Open",
   down: "Close",
-  releaseShort: "Release to send",
   open: "Open / up",
   close: "Close / down",
   stop: "Stop",
@@ -35,7 +34,6 @@ const en = {
   percent: "{value} percent",
   preview: "preview — not sent",
   requested: "requested",
-  release: "Adjust, then release to send.",
   differentMaps:
     "Members have different visual settings; no common angle is defined.",
   unknownAngle: "Slat angle unknown",
@@ -127,7 +125,7 @@ const cs: Record<keyof typeof en, string> = {
   detailed: "Podrobné",
   inline: "Řádkové",
   layoutHelp:
-    "Řádkové zobrazení ponechá posuvníky a STOP v řádku. Nahoru / Dolů jsou při zapnutí přímo dostupné. Skupina přímo rozbalí členy.",
+    "Řádkové zobrazení ukazuje názvy, stavy a hlášené hodnoty nad posuvníky a ovládáním pohybu. Skupina přímo rozbalí členy.",
   layoutInvalid: "{path} musí být detailed nebo inline.",
   moreActions: "Další příkazy",
   steps: "Kroky posuvníků",
@@ -142,7 +140,6 @@ const cs: Record<keyof typeof en, string> = {
   shortTilt: "Náklon",
   up: "Nahoru",
   down: "Dolů",
-  releaseShort: "Uvolněním odeslat",
   open: "Otevřít / nahoru",
   close: "Zavřít / dolů",
   stop: "Stop",
@@ -162,7 +159,6 @@ const cs: Record<keyof typeof en, string> = {
   percent: "{value} procent",
   preview: "náhled — neodesláno",
   requested: "požadováno",
-  release: "Upravte a uvolněním odešlete.",
   differentMaps:
     "Členové mají různá vizuální nastavení; společný úhel není určen.",
   unknownAngle: "Úhel lamel není známý",
