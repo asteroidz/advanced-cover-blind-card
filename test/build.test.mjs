@@ -16,7 +16,7 @@ test("the browser bundle parses and has no external runtime dependencies", async
 
   const [outputPath, output] = outputs[0];
   assert.deepEqual(output.imports, []);
-  assert.ok(output.exports.includes("AdvancedBlindCard"));
+  assert.ok(output.exports.includes("AdvancedCoverBlindCard"));
 
   const bundlePath = fileURLToPath(
     new URL(`../${outputPath}`, import.meta.url),
@@ -32,7 +32,7 @@ test("the browser bundle parses and has no external runtime dependencies", async
 test("standalone distribution carries complete project and actual bundled dependency licenses", async () => {
   const root = new URL("../", import.meta.url);
   const bundle = await readFile(
-    new URL("dist/advanced-blind-card.js", root),
+    new URL("dist/advanced-cover-blind-card.js", root),
     "utf8",
   );
   const header = bundle.slice(0, bundle.indexOf("*/") + 2);
@@ -41,7 +41,7 @@ test("standalone distribution carries complete project and actual bundled depend
     await readFile(new URL("package.json", root), "utf8"),
   );
   assert.ok(
-    header.startsWith(`/*!\nAdvanced Blind Card v${project.version}\n`),
+    header.startsWith(`/*!\nAdvanced Cover & Blind Card v${project.version}\n`),
   );
   assert.ok(
     header.includes(
@@ -91,11 +91,11 @@ test("local distribution metadata agrees on the asset name and retains a private
     await readFile(new URL("package.json", root), "utf8"),
   );
   const hacs = JSON.parse(await readFile(new URL("hacs.json", root), "utf8"));
-  assert.equal(project.name, "advanced-blind-card");
+  assert.equal(project.name, "advanced-cover-blind-card");
   assert.equal(project.private, true);
   assert.equal(project.license, "MIT");
   assert.match(project.version, /^\d+\.\d+\.\d+(?:-beta\.\d+)?$/);
-  assert.equal(hacs.name, "Advanced Blind Card");
+  assert.equal(hacs.name, "Advanced Cover & Blind Card");
   assert.equal(hacs.filename, `${project.name}.js`);
   assert.equal(hacs.render_readme, true);
   assert.equal(hacs.hide_default_branch, true);

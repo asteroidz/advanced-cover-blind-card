@@ -11,7 +11,7 @@ import {
 } from "../src/model.ts";
 
 const yaml = (entity = "cover.example", extra = {}) => ({
-  type: "custom:advanced-blind-card",
+  type: "custom:advanced-cover-blind-card",
   blinds: [{ entity }],
   ...extra,
 });
@@ -22,6 +22,7 @@ const defaultSettings = {
   showName: true,
   showState: true,
   showValues: true,
+  showTilt: true,
   positionStep: 10,
   tiltStep: 10,
   tiltVisual: { mode: "single", minAngle: -90, maxAngle: 0, invert: false },

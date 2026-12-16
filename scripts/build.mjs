@@ -14,7 +14,7 @@ const projectLicense = await readFile(
 const { metafile, outputFiles } = await build({
   absWorkingDir: root,
   entryPoints: ["src/index.ts"],
-  outfile: "dist/advanced-blind-card.js",
+  outfile: "dist/advanced-cover-blind-card.js",
   bundle: true,
   format: "esm",
   platform: "browser",
@@ -53,7 +53,7 @@ for (const directory of [...packageRoots].sort()) {
   notices.set(normalized, packages);
 }
 const notice = [
-  `Advanced Blind Card v${project.version}`,
+  `Advanced Cover & Blind Card v${project.version}`,
   projectLicense.replaceAll("\r\n", "\n").trim(),
   ...[...notices].map(
     ([license, packages]) =>
@@ -74,5 +74,5 @@ await writeFile(
   JSON.stringify(metafile),
 );
 console.log(
-  `Built advanced-blind-card.js (${output.bytes} bytes, complete license notices).`,
+  `Built advanced-cover-blind-card.js (${output.bytes} bytes, complete license notices).`,
 );

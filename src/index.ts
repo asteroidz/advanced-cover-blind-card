@@ -64,9 +64,9 @@ const sliderKeys = new Set([
   "PageDown",
 ]);
 
-export class AdvancedBlindCard extends LitElement {
+export class AdvancedCoverBlindCard extends LitElement {
   static getConfigElement() {
-    return document.createElement("advanced-blind-card-editor");
+    return document.createElement("advanced-cover-blind-card-editor");
   }
   private t(key: MessageKey, params?: Params) {
     return text(key, this.hass?.language, params);
@@ -137,6 +137,7 @@ export class AdvancedBlindCard extends LitElement {
         const controller = new GroupController(
           members.map((view) => view.controller as CoverController),
           () => this.requestUpdate(),
+          row.showTilt,
         );
         const view: View = {
           id,
@@ -376,7 +377,7 @@ export class AdvancedBlindCard extends LitElement {
     const expand = group && view.expandable ? this.expandButton(view) : nothing;
     const sliders = keyed(
       view.inputRevision,
-      html`<div class="sliders">${this.slider(view, "position", this.t("position"))}${this.slider(view, "tilt", this.t("tilt"))}</div>`,
+      html`<div class="sliders">${this.axesFor(view).map((axis) => this.slider(view, axis, this.t(axis)))}</div>`,
     );
     const transport = group?.results.length
       ? html`<details class="transport"><summary>${this.t("responses")}</summary><p class="state">${this.t("result", { accepted: group.results.filter((r) => r.status === "accepted").length, failed: group.results.filter((r) => r.status === "failed").length, skipped: group.results.filter((r) => r.status === "skipped").length })}</p></details>`
@@ -384,14 +385,14 @@ export class AdvancedBlindCard extends LitElement {
     const details = html`${this.movement(view)}
       ${inline ? nothing : sliders}
       ${this.controlDetails(view)}
-      ${(["position", "tilt"] as const).map((axis) => html`<div id=${`${this.axisId(view, axis)}-progress`} class="progress" data-progress-axis=${axis}>${this.axisProgress(view, axis, this.report(view, axis))}</div>`)}`;
+      ${this.axesFor(view).map((axis) => html`<div id=${`${this.axisId(view, axis)}-progress`} class="progress" data-progress-axis=${axis}>${this.axisProgress(view, axis, this.report(view, axis))}</div>`)}`;
     return keyed(
       `${view.id}-${revision}`,
       html`<section class=${`row${view.parent ? " child" : ""}${inline ? " inline" : ""}`} data-row=${view.id} data-layout=${view.settings.layout} aria-label=${this.nameFor(view)}>
       ${inline ? html`<div class="inline-grid">${inlineHeading}${sliders}<div class="inline-actions">${view.settings.showButtons ? html`<div class="inline-arrows">${this.button(view, "open", this.t("open"), "↑", false, true)}${this.button(view, "close", this.t("close"), "↓", false, true)}</div>${this.menuButton(view)}` : nothing}${this.stopButton(view)}${expand}</div></div>` : html`<div class="heading">${heading}${expand}</div>`}
       ${
         inline && group
-          ? (["position", "tilt"] as const).map((axis) => {
+          ? this.axesFor(view).map((axis) => {
               const known = group.members
                 .map((member) => {
                   const entity = entityFor(member.snapshot);
@@ -669,6 +670,13 @@ export class AdvancedBlindCard extends LitElement {
         items[next]?.focus({ preventScroll: true });
       }}>${this.button(view, "open", this.t("open"), "↑", true)}${this.button(view, "close", this.t("close"), "↓", true)}</div>`;
   }
+  private axesFor(view: View): readonly Axis[] {
+    const visible =
+      view.controller instanceof GroupController
+        ? view.controller.tiltEnabled
+        : view.settings.showTilt;
+    return visible ? ["position", "tilt"] : ["position"];
+  }
   private axisId(view: View, axis: Axis) {
     return this.views.length === 1 && !view.parent && !view.members.length
       ? axis
@@ -707,13 +715,13 @@ export class AdvancedBlindCard extends LitElement {
   }
   private compactStatus(view: View) {
     const controller = view.controller;
-    const activeAxes = (["position", "tilt"] as const).filter(
+    const activeAxes = this.axesFor(view).filter(
       (axis) =>
         this.axisStatuses(view, axis).some((status) => !quietResult(status)) ||
         this.visibleReason(view, axis),
     );
     return html`<span class="compact-status">
-      ${(["position", "tilt"] as const).map((axis) => {
+      ${this.axesFor(view).map((axis) => {
         const groupGoal =
           controller instanceof GroupController
             ? controller.progressFor(axis)
@@ -782,7 +790,7 @@ export class AdvancedBlindCard extends LitElement {
           ? html`<span class="compact-axis" role="status" aria-live="polite"><span class=${activeAxes.length === 1 ? "sr-only" : nothing}>${this.t(axis === "position" ? "position" : "shortTilt")}: </span>${messages.join(" · ")}</span>`
           : nothing;
       })}
-      ${!this.visualFor(view) ? html`<span class="compact-axis" title=${this.t("differentMaps")}>? ${this.t("mixedVisual")}</span>` : nothing}
+      ${this.axesFor(view).includes("tilt") && !this.visualFor(view) ? html`<span class="compact-axis" title=${this.t("differentMaps")}>? ${this.t("mixedVisual")}</span>` : nothing}
     </span>`;
   }
   private visibleReason(view: View, axis: Axis) {
@@ -796,7 +804,7 @@ export class AdvancedBlindCard extends LitElement {
     const controller = view.controller;
     const group =
       controller instanceof GroupController ? controller : undefined;
-    const details = (["position", "tilt"] as const).map((axis) => {
+    const details = this.axesFor(view).map((axis) => {
       const reason = controller.reason(axis, this.hass?.language);
       const base = reason ?? group?.coverage(axis, this.hass?.language) ?? "";
       const draft = controller.draft?.axis === axis && controller.draft.touched;
@@ -823,7 +831,7 @@ export class AdvancedBlindCard extends LitElement {
           this.showValues(view, axis),
       };
     });
-    const same = details[0]?.base === details[1]?.base;
+    const same = details.length > 1 && details[0]?.base === details[1]?.base;
     const visible = (detail: (typeof details)[number]) =>
       detail.chosen || !!detail.extra || (!same && !!detail.base);
     const shared =
@@ -845,7 +853,10 @@ export class AdvancedBlindCard extends LitElement {
           (!group ||
             group.members.every((member) => !member.reason(detail.axis))),
       );
-    const mapReason = !this.visualFor(view) ? this.t("differentMaps") : "";
+    const mapReason =
+      this.axesFor(view).includes("tilt") && !this.visualFor(view)
+        ? this.t("differentMaps")
+        : "";
     return html`<div class="control-details">
       ${details.map((detail) => html`<p id=${`${this.axisId(view, detail.axis)}-description`} class=${`description${visible(detail) ? "" : " sr-only"}${detail.chosen ? " draft-values" : ""}`}>${detail.text ? `${this.t(detail.axis === "position" ? "position" : "tilt")}: ${detail.text}` : nothing}</p>`)}
       ${mapReason ? html`<p id=${`${this.axisId(view, "tilt")}-visual`} class="description map-reason">${mapReason}</p>` : nothing}
@@ -1153,7 +1164,7 @@ export class AdvancedBlindCard extends LitElement {
       !["opening", "closing"].includes(entity.state)
     )
       return nothing;
-    const states = (["position", "tilt"] as const).map((axis) =>
+    const states = this.axesFor(view).map((axis) =>
       view.controller instanceof CoverController
         ? view.controller.progress.status(axis)
         : undefined,
@@ -1345,6 +1356,7 @@ export class AdvancedBlindCard extends LitElement {
     p { margin: 0; font-size: 12px; line-height: 1.4; }
     .state, .description, .instruction, .pending { color: var(--secondary-text-color, #666); }
     .sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 0; }
+    .sliders > .slider:only-child { grid-column: 1 / -1; }
     .slider { min-width: 0; display: flex; flex-direction: column; }
     .slider-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 32px; gap: 4px; }
     .slider-label label { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--secondary-text-color, #666); overflow-wrap: anywhere; }
@@ -1483,6 +1495,6 @@ export class AdvancedBlindCard extends LitElement {
   `;
 }
 
-if (!customElements.get("advanced-blind-card")) {
-  customElements.define("advanced-blind-card", AdvancedBlindCard);
+if (!customElements.get("advanced-cover-blind-card")) {
+  customElements.define("advanced-cover-blind-card", AdvancedCoverBlindCard);
 }

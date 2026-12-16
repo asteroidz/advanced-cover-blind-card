@@ -32,6 +32,7 @@ export interface Aggregate {
 
 export class GroupController extends SliderController {
   readonly members: readonly CoverController[];
+  private readonly showTilt: boolean;
   private epoch = 0;
   private operation = 0;
   private gestureEligibility: string | undefined;
@@ -100,14 +101,24 @@ export class GroupController extends SliderController {
   constructor(
     members: readonly CoverController[],
     notify: () => void = () => {},
+    showTilt = true,
   ) {
     super(notify);
     this.members = members;
+    this.showTilt = showTilt;
     for (const member of members)
       member.onIntent = () => {
         this.cancel();
         this.notify();
       };
+  }
+  // Group tilt is intentionally all-or-nothing for explicitly hidden axes.
+  // The individual enabled member still has its own tilt control.
+  get tiltEnabled() {
+    return (
+      this.showTilt &&
+      this.members.every((member) => member.config?.showTilt !== false)
+    );
   }
   get revision() {
     return this.epoch;
@@ -212,6 +223,7 @@ export class GroupController extends SliderController {
     ].join(". ");
   }
   reasonKey(action: Action): MessageKey | null {
+    if (action === "tilt" && !this.tiltEnabled) return "tiltDisabled";
     const stopping = action === "stop" || action === "stopTilt";
     if (!stopping && this.pending) return "groupWaiting";
     return this.members.some((member) => !member.reason(action))

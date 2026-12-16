@@ -1,6 +1,6 @@
 {
-  "name": "Advanced Blind Card",
-  "filename": "advanced-blind-card.js",
+  "name": "Advanced Cover & Blind Card",
+  "filename": "advanced-cover-blind-card.js",
   "render_readme": true,
   "hide_default_branch": true
 }

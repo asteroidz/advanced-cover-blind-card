@@ -1,6 +1,6 @@
 /.codex-handoffs/
 /node_modules/
 /dist/*
-!/dist/advanced-blind-card.js
+!/dist/advanced-cover-blind-card.js
 /.cache/
 *.tsbuildinfo

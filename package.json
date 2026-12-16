@@ -1,7 +1,7 @@
 {
-  "name": "advanced-blind-card",
-  "version": "0.1.1",
-  "description": "A Home Assistant dashboard card for individual and grouped blinds.",
+  "name": "advanced-cover-blind-card",
+  "version": "0.2.0",
+  "description": "A fork of Advanced Blind Card for individual and grouped blinds and roller shutters.",
   "private": true,
   "license": "MIT",
   "type": "module",

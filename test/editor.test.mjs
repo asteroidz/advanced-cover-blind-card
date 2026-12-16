@@ -5,7 +5,7 @@ import { noticeText } from "../src/localize.ts";
 import { parseConfig } from "../src/model.ts";
 
 const config = () => ({
-  type: "custom:advanced-blind-card",
+  type: "custom:advanced-cover-blind-card",
   blinds: [
     {
       name: "Pair",

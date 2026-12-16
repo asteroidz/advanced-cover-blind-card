@@ -4,7 +4,7 @@ import { CoverController } from "../src/controller.ts";
 import { GroupController } from "../src/group.ts";
 import { parseConfig } from "../src/model.ts";
 
-const yaml = (blinds) => ({ type: "custom:advanced-blind-card", blinds });
+const yaml = (blinds) => ({ type: "custom:advanced-cover-blind-card", blinds });
 const singles = [{ entity: "cover.a" }, { entity: "cover.b" }];
 const grouped = (extra = {}) => yaml([{ entities: singles, ...extra }]);
 function fixture(handler = () => {}) {

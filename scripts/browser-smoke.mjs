@@ -46,14 +46,14 @@ if (!executable)
 
 const root = new URL("../", import.meta.url);
 const bundle = await readFile(
-  new URL("../dist/advanced-blind-card.js", import.meta.url),
+  new URL("../dist/advanced-cover-blind-card.js", import.meta.url),
   "utf8",
 );
 const metadata = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
 );
 assert.ok(
-  bundle.startsWith(`/*!\nAdvanced Blind Card v${metadata.version}\n`),
+  bundle.startsWith(`/*!\nAdvanced Cover & Blind Card v${metadata.version}\n`),
   "Bundle version is stale; run pnpm build before pnpm test:browser.",
 );
 const fresh = await build({
@@ -407,6 +407,80 @@ try {
     [["open_cover", "cover.one"]],
   );
   console.log("PASS unavailable member stays visible and receives no command");
+  for (const layout of ["detailed", "inline"]) {
+    await evaluate(`(async () => {
+      calls.length = 0;
+      for (const entity of Object.values(hass.states)) {
+        entity.state = "open";
+        entity.attributes.supported_features = 15;
+        delete entity.attributes.current_tilt_position;
+      }
+      card.hass = {...hass};
+      card.setConfig({type:"custom:advanced-cover-blind-card", layout:${JSON.stringify(layout)},
+        show_tilt:false, blinds:[{name:"Pair", entities:[{entity:"cover.one"},{entity:"cover.two"}]}]});
+      await card.updateComplete;
+      card.shadowRoot.querySelector(".expand").click();
+      await card.updateComplete;
+    })()`);
+    await settle();
+    const shutter = await run(() => {
+      const root = card.shadowRoot;
+      return {
+        sliders: [...root.querySelectorAll(".sliders")].map((grid) => ({
+          count: grid.children.length,
+          width: grid.getBoundingClientRect().width,
+          slider: grid.firstElementChild.getBoundingClientRect().width,
+        })),
+        tilt: root.querySelectorAll(
+          '[data-axis="tilt"],[data-progress-axis="tilt"]',
+        ).length,
+        text: root.textContent,
+      };
+    });
+    assert.equal(shutter.sliders.length, 3);
+    for (const grid of shutter.sliders) {
+      assert.equal(grid.count, 1);
+      assert.ok(grid.width > 0 && Math.abs(grid.width - grid.slider) < 1);
+    }
+    assert.equal(shutter.tilt, 0);
+    assert.doesNotMatch(shutter.text, /tilt|unsupported/i);
+    assert.deepEqual(await calls(), []);
+    console.log(
+      `PASS ${layout} position-only group, full width and no tilt warnings`,
+    );
+  }
+  await run(async () => {
+    hass.states["cover.two"].attributes.supported_features = 255;
+    hass.states["cover.two"].attributes.current_tilt_position = 50;
+    card.hass = { ...hass };
+    card.setConfig({
+      type: "custom:advanced-cover-blind-card",
+      layout: "inline",
+      blinds: [
+        {
+          name: "Mixed pair",
+          entities: [
+            { entity: "cover.one", show_tilt: false },
+            { entity: "cover.two" },
+          ],
+        },
+      ],
+    });
+    await card.updateComplete;
+    card.shadowRoot.querySelector(".expand").click();
+    await card.updateComplete;
+  });
+  await settle();
+  const mixedTilt = await run(() =>
+    [...card.shadowRoot.querySelectorAll("[data-row]")].map(
+      (row) => row.querySelectorAll('[data-axis="tilt"]').length,
+    ),
+  );
+  assert.deepEqual(mixedTilt, [0, 0, 1]);
+  assert.deepEqual(await calls(), []);
+  console.log(
+    "PASS mixed group hides shared tilt, enabled member retains tilt",
+  );
   await command("Browser.close").catch(() => {});
 } finally {
   socket?.close();

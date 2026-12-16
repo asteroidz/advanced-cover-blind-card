@@ -11,7 +11,7 @@ import {
 } from "../src/model.ts";
 
 const yaml = (extra = {}, blinds = [{ entity: "cover.a" }]) => ({
-  type: "custom:advanced-blind-card",
+  type: "custom:advanced-cover-blind-card",
   ...extra,
   blinds,
 });

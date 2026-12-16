@@ -40,6 +40,7 @@ export interface RowSettings {
   readonly showName: boolean;
   readonly showState: boolean;
   readonly showValues: boolean;
+  readonly showTilt: boolean;
   readonly positionStep: number;
   readonly tiltStep: number;
   readonly tiltVisual: TiltVisual;
@@ -94,6 +95,7 @@ const booleanOptions = {
   show_name: "showName",
   show_state: "showState",
   show_values: "showValues",
+  show_tilt: "showTilt",
 } as const;
 const stepOptions = {
   position_step: "positionStep",
@@ -184,6 +186,7 @@ function settingsFor(
       showName: explicit.showName ?? true,
       showState: explicit.showState ?? true,
       showValues: explicit.showValues ?? true,
+      showTilt: explicit.showTilt ?? true,
       positionStep: explicit.positionStep ?? 10,
       tiltStep: explicit.tiltStep ?? 10,
       tiltVisual: Object.freeze({
@@ -197,7 +200,7 @@ function settingsFor(
 }
 
 export function parseConfig(value: unknown): CardConfig {
-  if (!isRecord(value) || value.type !== "custom:advanced-blind-card") {
+  if (!isRecord(value) || value.type !== "custom:advanced-cover-blind-card") {
     throw new MessageError("type");
   }
   const allowed = new Set([
@@ -328,6 +331,7 @@ export function actionReasonKey(
 ): MessageKey | null {
   const { hass, config, attached } = snapshot;
   if (!config) return "notConfigured";
+  if (action === "tilt" && config.showTilt === false) return "tiltDisabled";
   if (!attached) return "notAttached";
   if (!hass?.connected) return "haDisconnected";
   const entity = entityFor(snapshot);

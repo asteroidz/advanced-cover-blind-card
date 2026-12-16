@@ -50,7 +50,7 @@ function fixture() {
   const members = ["a", "b"].map((id) => {
     const cover = new CoverController();
     cover.configure({
-      type: "custom:advanced-blind-card",
+      type: "custom:advanced-cover-blind-card",
       blinds: [{ entity: `cover.${id}` }],
     });
     cover.setAttached(true);
@@ -79,7 +79,7 @@ test("typed validation keeps paths and renders per language without parsing Engl
   let detail;
   try {
     parseConfig({
-      type: "custom:advanced-blind-card",
+      type: "custom:advanced-cover-blind-card",
       blinds: [{ entity: "cover.a", show_values: 1 }],
     });
   } catch (error) {

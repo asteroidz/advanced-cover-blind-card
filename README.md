@@ -1,18 +1,26 @@
-# Advanced Blind Card
+# Advanced Cover & Blind Card
 
-A Home Assistant dashboard card for blind position and slat tilt, with inline
-sliders, graduated slat scales, expandable groups and supported STOP controls.
+A Home Assistant dashboard card for roller shutters and venetian blinds, with
+full-width position controls, optional slat tilt, expandable groups and STOP controls.
 Group readings show ranges and uncertainty. Loading or expanding the card never
 synchronizes motors.
 
-**Latest stable release: [0.1.1](https://github.com/pekur/advanced-blind-card/releases/tag/v0.1.1).**
-Available in the default HACS catalog. Choose the default `detailed` layout or
-compact `inline` controls. See [compatibility and limits](#compatibility-and-limits)
+**About this fork (v0.2.0):** Based on [Advanced Blind Card](https://github.com/pekur/advanced-blind-card)
+by Petr Kurka (MIT), version 0.1.1, commit
+[`edbd004`](https://github.com/pekur/advanced-blind-card/commit/edbd00428e8b36430b550f6b61292891a99be4c4).
+The original copyright, license and existing features are preserved.
+
+This fork adds `show_tilt: false` for standard roller shutters, both individually
+and in groups. It removes the tilt control and associated display warnings and
+lets the position control occupy the entire slider area. It uses its own
+custom element, `custom:advanced-cover-blind-card`, and JavaScript filename so
+that it can coexist with the original card. It is not currently listed in the
+default HACS catalog. Choose the default `detailed` layout or compact `inline` controls. See [compatibility and limits](#compatibility-and-limits)
 for integration requirements and support limitations.
 
 ![Advanced Blind Card showing a single blind and an expanded group](images/advanced-blind-card.png)
 
-Example from the card with simulated entities and generic names.
+Upstream example with simulated entities and generic names (tilt enabled).
 
 ## Contents
 
@@ -29,30 +37,59 @@ Example from the card with simulated entities and generic names.
 
 ## Installation and updates
 
-### HACS installation (recommended)
+### Marketplace / HACS installation (recommended)
 
-1. Open **HACS** in Home Assistant and search for **Advanced Blind Card**.
-   If needed, filter by type **Dashboard**.
-2. Open the card's repository and select **Download**. Use the latest stable
-   release from the default catalog.
-3. Verify that the card has one **JavaScript module** dashboard resource,
-   normally `/hacsfiles/advanced-blind-card/advanced-blind-card.js` with a cache query.
-   If HACS has not registered it automatically, add that URL in your dashboard
-   resources. Avoid a second resource for a manual copy of the same card.
-4. Fully reload the dashboard. Add a **Manual** card and paste the
-   [configuration below](#configuration), replacing the example entity IDs.
-   The card does not provide automatic entity selection in the card picker.
+After publishing this fork to a public GitHub repository named
+`advanced-cover-blind-card` and creating a release:
+For Home Assistant 2026.11 and later, open the repository through My Home
+Assistant. Replace `YOUR_GITHUB_USERNAME` with the actual repository owner:
 
-If the card is not visible, check the active filters and allow HACS to refresh
-its catalog.
-See the official [HACS browsing and download guide](https://www.hacs.xyz/docs/use/repositories/dashboard/).
+```text
+https://my.home-assistant.io/redirect/marketplace_repository/?owner=YOUR_GITHUB_USERNAME&repository=advanced-cover-blind-card&category=plugin
+```
 
-Already installed through HACS as a custom repository? Keep the existing
-installation and resource; catalog inclusion does not require reinstalling the card.
+Confirm adding the custom repository, then install **Advanced Cover & Blind Card**.
+The older `hacs_repository` redirect supports both Marketplace and older HACS.
+
+For older Home Assistant installations with HACS, open its three-dot menu,
+select **Custom repositories**, enter the public repository URL, select
+**Dashboard**, and add it. Then open the card and download it.
+
+Check that there is one module resource for the fork. Marketplace uses
+`/local/community/advanced-cover-blind-card/advanced-cover-blind-card.js`;
+older HACS typically uses
+`/hacsfiles/advanced-cover-blind-card/advanced-cover-blind-card.js`.
+If the resource is YAML-managed, add it as instructed in the install dialog.
+
+Fully reload the dashboard. Add a **Manual** card and paste the
+[configuration below](#configuration), replacing the example entity IDs.
+
+See the official [Marketplace dashboard publishing guide](https://contributors.home-assistant.io/marketplace/guides/dashboard/)
+and [HACS documentation](https://www.hacs.xyz/docs/).
+
+### Publishing the fork
+
+Create a public GitHub fork of the original project named
+`advanced-cover-blind-card`, and replace its source files with this archive's
+contents. Remove the obsolete `dist/advanced-blind-card.js`. Do not copy
+`node_modules`, local caches or a different repository's `.git` directory.
+Keep the MIT license and upstream attribution.
+
+Build and test the project as described in [Development](#development).
+Commit and push the verified source and generated bundle. Create a GitHub release
+tagged `v0.2.0`, attach `dist/advanced-cover-blind-card.js` as a release asset
+(not the source ZIP), and publish the release. HACS is configured to use releases.
+Set a GitHub description and topics (for example `home-assistant`, `lovelace`,
+`roller-shutters`) and enable Issues. Add the public repository as explained above.
+For default-catalog inclusion, wait for the HACS validation workflow to pass,
+publish a full release, and submit a pull request to the `plugin` list in
+[hacs/default](https://github.com/hacs/default), following the
+[official submission requirements](https://contributors.home-assistant.io/marketplace/guides/catalog/).
+Catalog acceptance is separate from making the repository available by URL.
 
 ### Updates
 
-Use HACS to download an available update, then fully reload the dashboard
+Use Marketplace or HACS to download an available update, then fully reload the dashboard
 (for example Ctrl+F5 on desktop). Check the installed version in HACS; the
 resource's cache query is not a version label. Use **Redownload** and the
 version selector if you need a specific released version.
@@ -62,16 +99,15 @@ migration requirements. Keep only one active resource for this card.
 
 ### Manual installation
 
-Download `advanced-blind-card.js` from the
-[latest release](https://github.com/pekur/advanced-blind-card/releases/latest),
-or [build it from source](#development). Copy the JS into `www/` within your
+Use `dist/advanced-cover-blind-card.js` from this archive or the release asset
+of the published fork, or [build it from source](#development). Copy the JS into `www/` within your
 Home Assistant configuration directory. This is a dashboard resource, not a
 `custom_components` integration.
 
-Register one **JavaScript module** dashboard resource. For version 0.1.1:
+Register one **JavaScript module** dashboard resource. For version 0.2.0:
 
 ```text
-/local/advanced-blind-card.js?v=0.1.1
+/local/advanced-cover-blind-card.js?v=0.2.0
 ```
 
 Fully reload the dashboard, then add a **Manual** card using the
@@ -94,7 +130,7 @@ YAML as described in the release notes.
 ## Configuration
 
 ```yaml
-type: custom:advanced-blind-card
+type: custom:advanced-cover-blind-card
 show_buttons: true
 blinds:
   - entity: cover.example
@@ -107,6 +143,37 @@ blinds:
         name: Right
     expandable: true
 ```
+
+### Roller shutters without tilt
+
+```yaml
+type: custom:advanced-cover-blind-card
+show_tilt: false
+blinds:
+  - name: Living room pair
+    entities:
+      - entity: cover.living_left
+      - entity: cover.living_right
+  - entity: cover.bedroom
+    name: Bedroom
+```
+
+With `show_tilt: false`, the position slider uses all available slider width
+in both layouts. Open, Close, STOP, position reports, progress, group expansion
+and genuine position errors remain available.
+
+Settings inherit from the card to each row/group and then to individual
+members. The default `true` preserves the original tilt display. Set
+`show_tilt: false` on an individual row or member to hide just that control.
+The group tilt control is hidden if the group or any of its members explicitly
+or through inheritance disables tilt. Enabled members retain their own tilt
+controls when expanded. Set `show_tilt: true` on a row or member to override
+a parent setting. Hidden tilt controls do not issue tilt target commands;
+STOP continues to use the entity's actually supported stop channels.
+
+To migrate YAML from the original card, change only its `type` to
+`custom:advanced-cover-blind-card`, then add `show_tilt: false` where needed.
+The `blinds` configuration key is unchanged.
 
 `blinds` requires at least one row, in display order. Each row uses either `entity`
 or `entities`, never both. A group needs at least two members, each using `entity`
@@ -186,17 +253,18 @@ the current card instance and is cleared on configuration replacement or removal
 The following options inherit **card → row → group member**. A child overrides
 only explicitly supplied fields. Names, entity IDs, and `expandable` do not inherit.
 
-| Option                  | Default                                | Effect                                           |
-| ----------------------- | -------------------------------------- | ------------------------------------------------ |
-| `tilt_visual.mode`      | `single`                               | Preset: `single` or `bidirectional`              |
-| `tilt_visual.min_angle` | `-90`                                  | Minimum illustrative angle, from `-90` to `90`   |
-| `tilt_visual.max_angle` | `0` for single, `90` for bidirectional | Maximum angle; must exceed the minimum           |
-| `tilt_visual.invert`    | `false`                                | Reverse visual mapping only                      |
-| `show_buttons`          | `true`                                 | Show Open / Close; STOP remains                  |
-| `show_name`             | `true`                                 | Show the heading name                            |
-| `show_state`            | `true`                                 | Show the ordinary idle state                     |
-| `show_values`           | `true`                                 | Show ordinary idle percentage labels             |
-| `layout`                | `detailed`                             | `detailed` or `inline`; inherits to rows/members |
+| Option                  | Default                                | Effect                                                                    |
+| ----------------------- | -------------------------------------- | ------------------------------------------------------------------------- |
+| `tilt_visual.mode`      | `single`                               | Preset: `single` or `bidirectional`                                       |
+| `tilt_visual.min_angle` | `-90`                                  | Minimum illustrative angle, from `-90` to `90`                            |
+| `tilt_visual.max_angle` | `0` for single, `90` for bidirectional | Maximum angle; must exceed the minimum                                    |
+| `tilt_visual.invert`    | `false`                                | Reverse visual mapping only                                               |
+| `show_tilt`             | `true`                                 | Show tilt controls and reports; false uses full slider width for position |
+| `show_buttons`          | `true`                                 | Show Open / Close; STOP remains                                           |
+| `show_name`             | `true`                                 | Show the heading name                                                     |
+| `show_state`            | `true`                                 | Show the ordinary idle state                                              |
+| `show_values`           | `true`                                 | Show ordinary idle percentage labels                                      |
+| `layout`                | `detailed`                             | `detailed` or `inline`; inherits to rows/members                          |
 
 Angles use **0° = horizontal** and ±90° = vertical. The default single range
 −90°→0° maps 0% to vertical and 100% to horizontal in the illustration.
@@ -211,7 +279,7 @@ a child cannot repair invalid parent settings. Nulls, alternative option names a
 are rejected; `tilt_visual: {}` simply inherits.
 
 ```yaml
-type: custom:advanced-blind-card
+type: custom:advanced-cover-blind-card
 show_buttons: false
 tilt_visual:
   mode: single
@@ -290,7 +358,7 @@ to open the full detail; opening it cancels unfinished slider previews without
 sending them. Step settings do not round HA reports.
 
 ```yaml
-type: custom:advanced-blind-card
+type: custom:advanced-cover-blind-card
 layout: inline
 blinds:
   - name: Living room pair
@@ -322,7 +390,7 @@ ordinary idle gesture instructions stay available to assistive technology.
 ### Detailed tile layout
 
 The position and tilt controls sit side by side, switching to a single column
-in a narrow card. Expanded members use a separate background, and supported STOP
+in a narrow card. With tilt disabled, position fills the slider area. Expanded members use a separate background, and supported STOP
 remains available with Open / Close
 hidden. This layout uses the existing configuration options.
 
@@ -346,7 +414,7 @@ and expansion retains focus on its button. Screen-reader compatibility is not
 guaranteed.
 
 The visual editor for an existing card changes only global `layout`, `show_buttons`,
-`show_name`, `show_state`, `show_values`, `position_step`, `tilt_step`, and
+`show_name`, `show_state`, `show_values`, `show_tilt`, `position_step`, `tilt_step`, and
 `tilt_visual` options. Edit `blinds`,
 groups and member overrides in YAML. Their configuration and dashboard layout and
 visibility metadata are preserved when global options change. Row/member overrides
@@ -414,9 +482,9 @@ standard location, set `CHROME_PATH` to its executable. A missing browser or a
 bundle with outdated code or version fails the command rather than skipping it.
 License notices are checked separately by `pnpm test`. The suite covers passive group
 expansion, a mixed range, mobile geometry, release-only group dispatch, STOP and
-an unavailable member. It does not replace tests on real devices, screen readers
+an unavailable member, plus position-only and mixed-tilt groups. It does not replace tests on real devices, screen readers
 or browsers outside the Chromium family. It runs separately from `pnpm test`.
-The bundle is written to `dist/advanced-blind-card.js`. This single generated file
+The bundle is written to `dist/advanced-cover-blind-card.js`. This single generated file
 is tracked for initial HACS repository validation; commit the freshly built bundle
 with source changes that affect it. It uses LF line endings to preserve its bytes
 across checkouts and is excluded from Biome's source checks. Other generated files

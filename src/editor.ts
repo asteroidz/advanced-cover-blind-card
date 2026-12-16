@@ -4,7 +4,7 @@ import { ConfigDraft, type EditorField } from "./editor-model.ts";
 import { languageCode, type MessageKey, noticeText, text } from "./localize.ts";
 import { type HomeAssistant, sliderSteps } from "./model.ts";
 
-export class AdvancedBlindCardEditor extends LitElement {
+export class AdvancedCoverBlindCardEditor extends LitElement {
   private draft = new ConfigDraft();
   private _hass: HomeAssistant | undefined;
   setConfig(value: unknown) {
@@ -76,6 +76,7 @@ export class AdvancedBlindCardEditor extends LitElement {
         ${this.layoutSelect()}
         ${this.select("show_buttons", "buttons")}${this.select("show_name", "names")}
         ${this.select("show_state", "states")}${this.select("show_values", "values")}
+        ${this.select("show_tilt", "showTilt")}
       </div>
       <p id="layout-help">${this.t("layoutHelp")}</p>
       <fieldset><legend>${this.t("steps")}</legend>
@@ -112,5 +113,8 @@ export class AdvancedBlindCardEditor extends LitElement {
     @media (max-width:400px) { .fields { grid-template-columns:minmax(0,1fr); gap:8px; } }
   `;
 }
-if (!customElements.get("advanced-blind-card-editor"))
-  customElements.define("advanced-blind-card-editor", AdvancedBlindCardEditor);
+if (!customElements.get("advanced-cover-blind-card-editor"))
+  customElements.define(
+    "advanced-cover-blind-card-editor",
+    AdvancedCoverBlindCardEditor,
+  );
